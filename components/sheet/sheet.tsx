@@ -7,6 +7,7 @@ import React, {
   useState,
   useMemo,
 } from 'react';
+import { Download } from 'lucide-react';
 import {
   CellData,
   CellPosition,
@@ -36,6 +37,95 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
+function getComputedCells(cells: Map<string, CellData>) {
+  const computed = new Map<string, CellData>();
+  cells.forEach((cell, key) => {
+    const newCell = { ...cell };
+    if (cell.formula) {
+      newCell.computedValue = evaluateFormula(cell.formula, cells);
+    } else {
+      newCell.computedValue = cell.value;
+    }
+    computed.set(key, newCell);
+  });
+  return computed;
+}
+
+function escapeCsvValue(value: string | number | undefined) {
+  const text = value === undefined ? '' : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function getExportCells(
+  cells: Map<string, CellData>,
+  activeCell: CellPosition | null,
+  isEditing: boolean,
+  editValue: string
+) {
+  const exportCells = new Map(cells);
+  if (!activeCell || !isEditing) return exportCells;
+
+  const key = getCellKey(activeCell.row, activeCell.col);
+  if (editValue.trim() === '') {
+    exportCells.delete(key);
+    return exportCells;
+  }
+
+  const isFormula = editValue.startsWith('=');
+  exportCells.set(key, {
+    value: isFormula ? '' : editValue,
+    formula: isFormula ? editValue : undefined,
+  });
+  return exportCells;
+}
+
+function buildCsv(cells: Map<string, CellData>, rowCount: number) {
+  const computedCells = getComputedCells(cells);
+  let maxRow = -1;
+  let maxCol = -1;
+
+  computedCells.forEach((cell, key) => {
+    const [rowText, colText] = key.split(':');
+    const row = Number.parseInt(rowText, 10);
+    const col = Number.parseInt(colText, 10);
+    const value =
+      cell.computedValue !== undefined ? String(cell.computedValue) : cell.value;
+
+    if (
+      !Number.isFinite(row) ||
+      !Number.isFinite(col) ||
+      row < 0 ||
+      row >= rowCount ||
+      col < 0 ||
+      col >= DEFAULT_COLS ||
+      value === ''
+    ) {
+      return;
+    }
+
+    maxRow = Math.max(maxRow, row);
+    maxCol = Math.max(maxCol, col);
+  });
+
+  if (maxRow < 0 || maxCol < 0) return '';
+
+  const rows: string[] = [];
+  for (let row = 0; row <= maxRow; row++) {
+    const values: string[] = [];
+    for (let col = 0; col <= maxCol; col++) {
+      const cell = computedCells.get(getCellKey(row, col));
+      values.push(
+        escapeCsvValue(
+          cell?.computedValue !== undefined ? cell.computedValue : cell?.value
+        )
+      );
+    }
+    rows.push(values.join(','));
+  }
+
+  return rows.join('\r\n');
+}
+
 export function Sheet() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -63,17 +153,7 @@ export function Sheet() {
 
   // Evaluate all formulas
   const computedCells = useMemo(() => {
-    const computed = new Map<string, CellData>();
-    cells.forEach((cell, key) => {
-      const newCell = { ...cell };
-      if (cell.formula) {
-        newCell.computedValue = evaluateFormula(cell.formula, cells);
-      } else {
-        newCell.computedValue = cell.value;
-      }
-      computed.set(key, newCell);
-    });
-    return computed;
+    return getComputedCells(cells);
   }, [cells]);
 
   // Resize canvas
@@ -567,6 +647,27 @@ export function Sheet() {
     setRowCount((current) => current + amount);
   }, [rowsToAdd]);
 
+  const handleExportCsv = useCallback(() => {
+    const exportCells = getExportCells(cells, activeCell, isEditing, editValue);
+    const csv = buildCsv(exportCells, rowCount);
+    const blob = new Blob([`\uFEFF${csv}`], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `sheets-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+
+    if (isEditing) {
+      commitEdit();
+      containerRef.current?.focus();
+    }
+  }, [activeCell, cells, commitEdit, editValue, isEditing, rowCount]);
+
   const maxScrollX = Math.max(
     0,
     DEFAULT_COLS * CELL_WIDTH - (canvasSize.width - HEADER_WIDTH)
@@ -708,6 +809,15 @@ export function Sheet() {
             )}
           </div>
         )}
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className="inline-flex h-8 flex-shrink-0 items-center gap-2 rounded border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
+          aria-label="Export CSV"
+        >
+          <Download className="h-4 w-4" aria-hidden="true" />
+          Export
+        </button>
       </div>
 
       {/* Canvas Container */}
