@@ -37,6 +37,8 @@ export function Sheet() {
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [hoveredCell, setHoveredCell] = useState<CellPosition | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
+  const [rowCount, setRowCount] = useState(DEFAULT_ROWS);
+  const [rowsToAdd, setRowsToAdd] = useState('1000');
 
   const { render } = useSheetRenderer(canvasRef.current);
 
@@ -100,6 +102,7 @@ export function Sheet() {
       selection,
       activeCell,
       scrollOffset,
+      rowCount,
       visibleRows,
       visibleCols,
       hoveredCell,
@@ -111,6 +114,7 @@ export function Sheet() {
     selection,
     activeCell,
     scrollOffset,
+    rowCount,
     visibleRows,
     visibleCols,
     hoveredCell,
@@ -132,13 +136,13 @@ export function Sheet() {
       const col = Math.floor((x - HEADER_WIDTH + scrollOffset.x) / CELL_WIDTH);
       const row = Math.floor((y - HEADER_HEIGHT + scrollOffset.y) / CELL_HEIGHT);
 
-      if (col < 0 || col >= DEFAULT_COLS || row < 0 || row >= DEFAULT_ROWS) {
+      if (col < 0 || col >= DEFAULT_COLS || row < 0 || row >= rowCount) {
         return null;
       }
 
       return { row, col };
     },
-    [scrollOffset]
+    [scrollOffset, rowCount]
   );
 
   // Handle mouse down
@@ -238,7 +242,7 @@ export function Sheet() {
           e.preventDefault();
           commitEdit();
           // Move down
-          if (row < DEFAULT_ROWS - 1) {
+          if (row < rowCount - 1) {
             const newPos = { row: row + 1, col };
             setActiveCell(newPos);
             setSelection({ start: newPos, end: newPos });
@@ -269,7 +273,7 @@ export function Sheet() {
           break;
         case 'ArrowDown':
           e.preventDefault();
-          newRow = Math.min(DEFAULT_ROWS - 1, row + 1);
+          newRow = Math.min(rowCount - 1, row + 1);
           break;
         case 'ArrowLeft':
           e.preventDefault();
@@ -360,8 +364,15 @@ export function Sheet() {
         return { x: newX, y: newY };
       });
     },
-    [activeCell, isEditing, selection, cells, canvasSize, commitEdit]
+    [activeCell, isEditing, selection, cells, canvasSize, commitEdit, rowCount]
   );
+
+  const handleAddRows = useCallback(() => {
+    const amount = Number.parseInt(rowsToAdd, 10);
+    if (!Number.isFinite(amount) || amount < 1) return;
+
+    setRowCount((current) => current + amount);
+  }, [rowsToAdd]);
 
   // Handle scroll (wheel) with passive: false
   useEffect(() => {
@@ -371,7 +382,7 @@ export function Sheet() {
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
       const maxScrollX = DEFAULT_COLS * CELL_WIDTH - (canvasSize.width - HEADER_WIDTH);
-      const maxScrollY = DEFAULT_ROWS * CELL_HEIGHT - (canvasSize.height - HEADER_HEIGHT);
+      const maxScrollY = rowCount * CELL_HEIGHT - (canvasSize.height - HEADER_HEIGHT);
       setScrollOffset((prev) => ({
         x: Math.max(0, Math.min(maxScrollX, prev.x + e.deltaX)),
         y: Math.max(0, Math.min(maxScrollY, prev.y + e.deltaY)),
@@ -379,7 +390,7 @@ export function Sheet() {
     };
     container.addEventListener('wheel', handleWheel, { passive: false });
     return () => container.removeEventListener('wheel', handleWheel);
-  }, [canvasSize]);
+  }, [canvasSize, rowCount]);
 
   // Focus input when editing
   useEffect(() => {
@@ -523,7 +534,7 @@ export function Sheet() {
               if (e.key === 'Enter') {
                 e.preventDefault();
                 commitEdit();
-                if (activeCell && activeCell.row < DEFAULT_ROWS - 1) {
+                if (activeCell && activeCell.row < rowCount - 1) {
                   const newPos = { row: activeCell.row + 1, col: activeCell.col };
                   setActiveCell(newPos);
                   setSelection({ start: newPos, end: newPos });
@@ -555,16 +566,39 @@ export function Sheet() {
 
       {/* Status Bar */}
       <div className="flex items-center justify-between border-t border-border bg-secondary/50 px-3 py-1 text-xs text-muted-foreground">
-        <div>
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            min="1"
+            step="1"
+            value={rowsToAdd}
+            onChange={(e) => setRowsToAdd(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                handleAddRows();
+              }
+            }}
+            aria-label="追加する行数"
+            className="h-6 w-20 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+          />
+
+          <button
+            type="button"
+            onClick={handleAddRows}
+            className="rounded border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
+          >
+            行を追加
+          </button>
+
           {selection && (
-            <>
+            <span className="pl-2">
               {Math.abs(selection.end.row - selection.start.row) + 1} ×{' '}
               {Math.abs(selection.end.col - selection.start.col) + 1} cells selected
-            </>
+            </span>
           )}
         </div>
         <div className="flex items-center gap-4">
-          <span>Rows: {DEFAULT_ROWS}</span>
+          <span>Rows: {rowCount}</span>
           <span>Columns: {DEFAULT_COLS}</span>
         </div>
       </div>

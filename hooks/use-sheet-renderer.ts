@@ -7,6 +7,7 @@ import {
   CELL_HEIGHT,
   HEADER_WIDTH,
   HEADER_HEIGHT,
+  DEFAULT_COLS,
   getCellKey,
   getColumnLabel,
 } from '@/lib/sheet-types';
@@ -16,6 +17,7 @@ interface RendererOptions {
   selection: Selection | null;
   activeCell: CellPosition | null;
   scrollOffset: { x: number; y: number };
+  rowCount: number;
   visibleRows: number;
   visibleCols: number;
   hoveredCell: CellPosition | null;
@@ -35,7 +37,7 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
       const dpr = window.devicePixelRatio || 1;
       dprRef.current = dpr;
 
-      const { cells, selection, activeCell, scrollOffset, visibleRows, visibleCols, hoveredCell, isEditing } =
+      const { cells, selection, activeCell, scrollOffset, rowCount, visibleRows, visibleCols, hoveredCell, isEditing } =
         options;
 
       const width = canvas.width / dpr;
@@ -47,8 +49,8 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
       // Calculate visible range
       const startRow = Math.floor(scrollOffset.y / CELL_HEIGHT);
       const startCol = Math.floor(scrollOffset.x / CELL_WIDTH);
-      const endRow = Math.min(startRow + visibleRows + 1, 100);
-      const endCol = Math.min(startCol + visibleCols + 1, 26);
+      const endRow = Math.min(startRow + visibleRows + 1, rowCount - 1);
+      const endCol = Math.min(startCol + visibleCols + 1, DEFAULT_COLS - 1);
 
       const offsetX = -(scrollOffset.x % CELL_WIDTH);
       const offsetY = -(scrollOffset.y % CELL_HEIGHT);
