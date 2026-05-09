@@ -126,6 +126,34 @@ function buildCsv(cells: Map<string, CellData>, rowCount: number) {
   return rows.join('\r\n');
 }
 
+function getNavigationTarget(
+  key: string,
+  current: CellPosition,
+  rowCount: number,
+  options: { shiftKey?: boolean; enterMoves?: boolean } = {}
+): CellPosition | null {
+  switch (key) {
+    case 'ArrowUp':
+      return { row: Math.max(0, current.row - 1), col: current.col };
+    case 'ArrowDown':
+      return { row: Math.min(rowCount - 1, current.row + 1), col: current.col };
+    case 'ArrowLeft':
+      return { row: current.row, col: Math.max(0, current.col - 1) };
+    case 'ArrowRight':
+      return { row: current.row, col: Math.min(DEFAULT_COLS - 1, current.col + 1) };
+    case 'Tab':
+      return options.shiftKey
+        ? { row: current.row, col: Math.max(0, current.col - 1) }
+        : { row: current.row, col: Math.min(DEFAULT_COLS - 1, current.col + 1) };
+    case 'Enter':
+      return options.enterMoves
+        ? { row: Math.min(rowCount - 1, current.row + 1), col: current.col }
+        : null;
+    default:
+      return null;
+  }
+}
+
 export function Sheet() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -494,6 +522,73 @@ export function Sheet() {
     [getCellFromMouse, cells]
   );
 
+  const moveActiveCell = useCallback(
+    (position: CellPosition, extendSelection = false) => {
+      const newRow = clamp(position.row, 0, rowCount - 1);
+      const newCol = clamp(position.col, 0, DEFAULT_COLS - 1);
+      const newPos = { row: newRow, col: newCol };
+
+      setActiveCell(newPos);
+      setSelection((current) => {
+        if (extendSelection && current) {
+          return { start: current.start, end: newPos };
+        }
+
+        return { start: newPos, end: newPos };
+      });
+
+      const cellX = newCol * CELL_WIDTH;
+      const cellY = newRow * CELL_HEIGHT;
+      const viewWidth = Math.max(0, canvasSize.width - HEADER_WIDTH);
+      const viewHeight = Math.max(0, canvasSize.height - HEADER_HEIGHT);
+      const maxX = Math.max(0, DEFAULT_COLS * CELL_WIDTH - viewWidth);
+      const maxY = Math.max(0, rowCount * CELL_HEIGHT - viewHeight);
+
+      setScrollOffset((prev) => {
+        let newX = prev.x;
+        let newY = prev.y;
+
+        if (cellX < prev.x) {
+          newX = cellX;
+        } else if (cellX + CELL_WIDTH > prev.x + viewWidth) {
+          newX = cellX + CELL_WIDTH - viewWidth;
+        }
+
+        if (cellY < prev.y) {
+          newY = cellY;
+        } else if (cellY + CELL_HEIGHT > prev.y + viewHeight) {
+          newY = cellY + CELL_HEIGHT - viewHeight;
+        }
+
+        return {
+          x: clamp(newX, 0, maxX),
+          y: clamp(newY, 0, maxY),
+        };
+      });
+    },
+    [canvasSize, rowCount]
+  );
+
+  const commitEditAndNavigate = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (!activeCell) return false;
+
+      const nextPosition = getNavigationTarget(e.key, activeCell, rowCount, {
+        shiftKey: e.shiftKey,
+        enterMoves: true,
+      });
+
+      if (!nextPosition) return false;
+
+      e.preventDefault();
+      commitEdit();
+      moveActiveCell(nextPosition);
+      containerRef.current?.focus();
+      return true;
+    },
+    [activeCell, commitEdit, moveActiveCell, rowCount]
+  );
+
   // Handle keyboard navigation
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -511,64 +606,37 @@ export function Sheet() {
       const { row, col } = activeCell;
 
       if (isEditing) {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          commitEdit();
-          // Move down
-          if (row < rowCount - 1) {
-            const newPos = { row: row + 1, col };
-            setActiveCell(newPos);
-            setSelection({ start: newPos, end: newPos });
-          }
-        } else if (e.key === 'Tab') {
-          e.preventDefault();
-          commitEdit();
-          // Move right
-          if (col < DEFAULT_COLS - 1) {
-            const newPos = { row, col: col + 1 };
-            setActiveCell(newPos);
-            setSelection({ start: newPos, end: newPos });
-          }
-        } else if (e.key === 'Escape') {
+        if (commitEditAndNavigate(e)) {
+          return;
+        }
+
+        if (e.key === 'Escape') {
           setIsEditing(false);
           setEditValue('');
+          containerRef.current?.focus();
         }
         return;
       }
 
-      let newRow = row;
-      let newCol = col;
+      const nextPosition = getNavigationTarget(e.key, activeCell, rowCount, {
+        shiftKey: e.shiftKey,
+      });
+
+      if (nextPosition) {
+        e.preventDefault();
+        moveActiveCell(nextPosition, e.shiftKey);
+        return;
+      }
 
       switch (e.key) {
-        case 'ArrowUp':
-          e.preventDefault();
-          newRow = Math.max(0, row - 1);
-          break;
-        case 'ArrowDown':
-          e.preventDefault();
-          newRow = Math.min(rowCount - 1, row + 1);
-          break;
-        case 'ArrowLeft':
-          e.preventDefault();
-          newCol = Math.max(0, col - 1);
-          break;
-        case 'ArrowRight':
-          e.preventDefault();
-          newCol = Math.min(DEFAULT_COLS - 1, col + 1);
-          break;
-        case 'Tab':
-          e.preventDefault();
-          newCol = e.shiftKey
-            ? Math.max(0, col - 1)
-            : Math.min(DEFAULT_COLS - 1, col + 1);
-          break;
-        case 'Enter':
+        case 'Enter': {
           e.preventDefault();
           setIsEditing(true);
           const key = getCellKey(row, col);
           const cell = cells.get(key);
           setEditValue(cell?.formula || cell?.value || '');
           return;
+        }
         case 'Delete':
         case 'Backspace':
           if (!isEditing) {
@@ -602,42 +670,16 @@ export function Sheet() {
           }
           return;
       }
-
-      const newPos = { row: newRow, col: newCol };
-      setActiveCell(newPos);
-
-      if (e.shiftKey && selection) {
-        setSelection({ start: selection.start, end: newPos });
-      } else {
-        setSelection({ start: newPos, end: newPos });
-      }
-
-      // Auto-scroll to keep active cell visible
-      const cellX = newCol * CELL_WIDTH;
-      const cellY = newRow * CELL_HEIGHT;
-      const viewWidth = canvasSize.width - HEADER_WIDTH;
-      const viewHeight = canvasSize.height - HEADER_HEIGHT;
-
-      setScrollOffset((prev) => {
-        let newX = prev.x;
-        let newY = prev.y;
-
-        if (cellX < prev.x) {
-          newX = cellX;
-        } else if (cellX + CELL_WIDTH > prev.x + viewWidth) {
-          newX = cellX + CELL_WIDTH - viewWidth;
-        }
-
-        if (cellY < prev.y) {
-          newY = cellY;
-        } else if (cellY + CELL_HEIGHT > prev.y + viewHeight) {
-          newY = cellY + CELL_HEIGHT - viewHeight;
-        }
-
-        return { x: newX, y: newY };
-      });
     },
-    [activeCell, isEditing, selection, cells, canvasSize, commitEdit, rowCount]
+    [
+      activeCell,
+      isEditing,
+      selection,
+      cells,
+      commitEditAndNavigate,
+      moveActiveCell,
+      rowCount,
+    ]
   );
 
   const handleAddRows = useCallback(() => {
@@ -787,13 +829,18 @@ export function Sheet() {
               }
             }}
             onKeyDown={(e) => {
+              if (isEditing && e.key.startsWith('Arrow') && commitEditAndNavigate(e)) {
+                return;
+              }
+
               if (e.key === 'Enter') {
+                e.preventDefault();
                 commitEdit();
-                canvasRef.current?.focus();
+                containerRef.current?.focus();
               } else if (e.key === 'Escape') {
                 setIsEditing(false);
                 setEditValue('');
-                canvasRef.current?.focus();
+                containerRef.current?.focus();
               }
             }}
             className="w-full rounded border border-border bg-card py-1 pl-8 pr-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
@@ -873,25 +920,13 @@ export function Sheet() {
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commitEdit();
-                if (activeCell && activeCell.row < rowCount - 1) {
-                  const newPos = { row: activeCell.row + 1, col: activeCell.col };
-                  setActiveCell(newPos);
-                  setSelection({ start: newPos, end: newPos });
-                }
-                containerRef.current?.focus();
-              } else if (e.key === 'Tab') {
-                e.preventDefault();
-                commitEdit();
-                if (activeCell && activeCell.col < DEFAULT_COLS - 1) {
-                  const newPos = { row: activeCell.row, col: activeCell.col + 1 };
-                  setActiveCell(newPos);
-                  setSelection({ start: newPos, end: newPos });
-                }
-                containerRef.current?.focus();
-              } else if (e.key === 'Escape') {
+              if (commitEditAndNavigate(e)) {
+                e.stopPropagation();
+                return;
+              }
+
+              if (e.key === 'Escape') {
+                e.stopPropagation();
                 setIsEditing(false);
                 setEditValue('');
                 containerRef.current?.focus();
@@ -929,17 +964,16 @@ export function Sheet() {
             onClick={handleAddRows}
             className="rounded border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
           >
-            行を追加
+            Add
           </button>
-
+        </div>
+        <div className="flex items-center gap-4">
           {selection && (
             <span className="pl-2">
               {Math.abs(selection.end.row - selection.start.row) + 1} ×{' '}
               {Math.abs(selection.end.col - selection.start.col) + 1} cells selected
             </span>
           )}
-        </div>
-        <div className="flex items-center gap-4">
           <span>Rows: {rowCount}</span>
           <span>Columns: {DEFAULT_COLS}</span>
         </div>
