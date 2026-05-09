@@ -203,7 +203,7 @@ export function Sheet() {
     if (!activeCell) return;
 
     const key = getCellKey(activeCell.row, activeCell.col);
-    
+
     if (editValue.trim() === '') {
       setCells((prev) => {
         const next = new Map(prev);
