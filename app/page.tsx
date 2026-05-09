@@ -24,7 +24,6 @@ export default function Home() {
           </div>
           <div>
             <h1 className="font-semibold text-foreground">Spreadsheet</h1>
-            <p className="text-xs text-muted-foreground">Untitled spreadsheet</p>
           </div>
         </div>
       </header>
