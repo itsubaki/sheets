@@ -21,7 +21,7 @@ import {
   getColumnLabel,
 } from '@/lib/sheet-types';
 import { evaluateFormula } from '@/lib/formula-parser';
-import { useSpreadsheetRenderer } from '@/hooks/use-sheet-renderer';
+import { useSheetRenderer } from '@/hooks/use-sheet-renderer';
 
 export function Sheet() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -38,7 +38,7 @@ export function Sheet() {
   const [hoveredCell, setHoveredCell] = useState<CellPosition | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
 
-  const { render } = useSpreadsheetRenderer(canvasRef.current);
+  const { render } = useSheetRenderer(canvasRef.current);
 
   // Calculate visible rows/cols
   const visibleRows = Math.ceil((canvasSize.height - HEADER_HEIGHT) / CELL_HEIGHT) + 1;

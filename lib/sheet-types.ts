@@ -14,7 +14,7 @@ export interface Selection {
   end: CellPosition;
 }
 
-export interface SpreadsheetState {
+export interface SheetState {
   cells: Map<string, CellData>;
   selection: Selection | null;
   activeCell: CellPosition | null;

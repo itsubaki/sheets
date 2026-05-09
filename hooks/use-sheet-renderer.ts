@@ -22,7 +22,7 @@ interface RendererOptions {
   isEditing: boolean;
 }
 
-export function useSpreadsheetRenderer(canvas: HTMLCanvasElement | null) {
+export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
   const dprRef = useRef(1);
 
   const render = useCallback(
