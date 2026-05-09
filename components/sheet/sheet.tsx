@@ -363,21 +363,23 @@ export function Sheet() {
     [activeCell, isEditing, selection, cells, canvasSize, commitEdit]
   );
 
-  // Handle scroll
-  const handleWheel = useCallback(
-    (e: React.WheelEvent) => {
+  // Handle scroll (wheel) with passive: false
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
-      
       const maxScrollX = DEFAULT_COLS * CELL_WIDTH - (canvasSize.width - HEADER_WIDTH);
       const maxScrollY = DEFAULT_ROWS * CELL_HEIGHT - (canvasSize.height - HEADER_HEIGHT);
-
       setScrollOffset((prev) => ({
         x: Math.max(0, Math.min(maxScrollX, prev.x + e.deltaX)),
         y: Math.max(0, Math.min(maxScrollY, prev.y + e.deltaY)),
       }));
-    },
-    [canvasSize]
-  );
+    };
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleWheel);
+  }, [canvasSize]);
 
   // Focus input when editing
   useEffect(() => {
@@ -508,7 +510,6 @@ export function Sheet() {
             setIsSelecting(false);
           }}
           onDoubleClick={handleDoubleClick}
-          onWheel={handleWheel}
         />
 
         {/* Inline Editor */}
