@@ -624,7 +624,11 @@ export function Sheet() {
 
       if (nextPosition) {
         e.preventDefault();
-        moveActiveCell(nextPosition, e.shiftKey);
+        if (e.key === 'Tab') {
+          moveActiveCell(nextPosition, false);
+        } else {
+          moveActiveCell(nextPosition, e.shiftKey);
+        }
         return;
       }
 
