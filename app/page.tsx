@@ -1,4 +1,4 @@
-import { SpreadsheetCanvas } from '@/components/spreadsheet/spreadsheet-canvas';
+import { Sheet } from '@/components/sheet/sheet';
 
 export default function Home() {
   return (
@@ -23,14 +23,13 @@ export default function Home() {
             </svg>
           </div>
           <div>
-            <h1 className="font-semibold text-foreground">Spreadsheet</h1>
+            <h1 className="font-semibold text-foreground">Sheets</h1>
           </div>
         </div>
       </header>
 
-      {/* Spreadsheet */}
       <div className="flex-1">
-        <SpreadsheetCanvas />
+        <Sheet />
       </div>
     </main>
   );

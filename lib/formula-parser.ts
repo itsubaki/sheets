@@ -1,4 +1,4 @@
-import { CellData, parseCellReference, getCellKey } from './spreadsheet-types';
+import { CellData, parseCellReference, getCellKey } from './sheet-types';
 
 export function evaluateFormula(
   formula: string,
