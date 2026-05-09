@@ -23,10 +23,13 @@ import {
 import { evaluateFormula } from '@/lib/formula-parser';
 import { useSheetRenderer } from '@/hooks/use-sheet-renderer';
 
+const VERTICAL_SCROLLBAR_WIDTH = 16;
+
 export function Sheet() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const verticalScrollbarRef = useRef<HTMLDivElement>(null);
 
   const [cells, setCells] = useState<Map<string, CellData>>(new Map());
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -68,7 +71,10 @@ export function Sheet() {
 
     const handleResize = () => {
       const rect = container.getBoundingClientRect();
-      setCanvasSize({ width: rect.width, height: rect.height });
+      setCanvasSize({
+        width: Math.max(0, rect.width - VERTICAL_SCROLLBAR_WIDTH),
+        height: rect.height,
+      });
     };
 
     const resizeObserver = new ResizeObserver(handleResize);
@@ -374,6 +380,15 @@ export function Sheet() {
     setRowCount((current) => current + amount);
   }, [rowsToAdd]);
 
+  const maxScrollX = Math.max(
+    0,
+    DEFAULT_COLS * CELL_WIDTH - (canvasSize.width - HEADER_WIDTH)
+  );
+  const maxScrollY = Math.max(
+    0,
+    rowCount * CELL_HEIGHT - (canvasSize.height - HEADER_HEIGHT)
+  );
+
   // Handle scroll (wheel) with passive: false
   useEffect(() => {
     const container = containerRef.current;
@@ -381,8 +396,6 @@ export function Sheet() {
 
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const maxScrollX = DEFAULT_COLS * CELL_WIDTH - (canvasSize.width - HEADER_WIDTH);
-      const maxScrollY = rowCount * CELL_HEIGHT - (canvasSize.height - HEADER_HEIGHT);
       setScrollOffset((prev) => ({
         x: Math.max(0, Math.min(maxScrollX, prev.x + e.deltaX)),
         y: Math.max(0, Math.min(maxScrollY, prev.y + e.deltaY)),
@@ -390,7 +403,14 @@ export function Sheet() {
     };
     container.addEventListener('wheel', handleWheel, { passive: false });
     return () => container.removeEventListener('wheel', handleWheel);
-  }, [canvasSize, rowCount]);
+  }, [maxScrollX, maxScrollY]);
+
+  useEffect(() => {
+    const scrollbar = verticalScrollbarRef.current;
+    if (!scrollbar || Math.abs(scrollbar.scrollTop - scrollOffset.y) < 1) return;
+
+    scrollbar.scrollTop = scrollOffset.y;
+  }, [scrollOffset.y]);
 
   // Focus input when editing
   useEffect(() => {
@@ -522,6 +542,30 @@ export function Sheet() {
           }}
           onDoubleClick={handleDoubleClick}
         />
+
+        <div
+          className="absolute right-0 top-0 border-b border-l border-border bg-[#f8fafc]"
+          style={{
+            width: VERTICAL_SCROLLBAR_WIDTH,
+            height: HEADER_HEIGHT,
+          }}
+        />
+        <div
+          ref={verticalScrollbarRef}
+          className="absolute bottom-0 right-0 overflow-y-scroll border-l border-border bg-secondary/50"
+          style={{
+            top: HEADER_HEIGHT,
+            width: VERTICAL_SCROLLBAR_WIDTH,
+          }}
+          onScroll={(e) => {
+            const nextY = Math.max(0, Math.min(maxScrollY, e.currentTarget.scrollTop));
+            setScrollOffset((prev) => (
+              prev.y === nextY ? prev : { ...prev, y: nextY }
+            ));
+          }}
+        >
+          <div style={{ height: rowCount * CELL_HEIGHT }} />
+        </div>
 
         {/* Inline Editor */}
         {isEditing && (
