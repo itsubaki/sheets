@@ -37,6 +37,7 @@ export function SpreadsheetCanvas() {
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [hoveredCell, setHoveredCell] = useState<CellPosition | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
+  const [isComposing, setIsComposing] = useState(false);
 
   const { render } = useSpreadsheetRenderer(canvasRef.current);
 
@@ -316,11 +317,16 @@ export function SpreadsheetCanvas() {
           }
           return;
         default:
-          // Start editing on any printable character
-          if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
-            e.preventDefault();
+          // Start editing on any printable character (skip if IME is composing)
+          if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !isComposing) {
             setIsEditing(true);
-            setEditValue(e.key);
+            setEditValue('');
+            // Let the input handle the character naturally
+            setTimeout(() => {
+              if (inputRef.current) {
+                inputRef.current.focus();
+              }
+            }, 0);
             return;
           }
           return;
@@ -360,7 +366,7 @@ export function SpreadsheetCanvas() {
         return { x: newX, y: newY };
       });
     },
-    [activeCell, isEditing, selection, cells, canvasSize, commitEdit]
+    [activeCell, isEditing, selection, cells, canvasSize, commitEdit, isComposing]
   );
 
   // Handle scroll
@@ -518,7 +524,12 @@ export function SpreadsheetCanvas() {
             type="text"
             value={editValue}
             onChange={(e) => setEditValue(e.target.value)}
+            onCompositionStart={() => setIsComposing(true)}
+            onCompositionEnd={() => setIsComposing(false)}
             onKeyDown={(e) => {
+              // Skip key handling during IME composition
+              if (isComposing) return;
+              
               if (e.key === 'Enter') {
                 e.preventDefault();
                 commitEdit();
@@ -544,7 +555,10 @@ export function SpreadsheetCanvas() {
               }
             }}
             onBlur={() => {
-              commitEdit();
+              // Don't commit during IME composition
+              if (!isComposing) {
+                commitEdit();
+              }
             }}
             className="absolute border-2 border-primary bg-card px-1 text-sm outline-none"
             style={editInputStyle as React.CSSProperties}
