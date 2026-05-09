@@ -30,6 +30,12 @@ type HeaderTarget =
   | { type: 'row'; row: number }
   | { type: 'corner' };
 
+type SelectionMode = 'cell' | 'column' | 'row' | null;
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value));
+}
+
 export function Sheet() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -45,6 +51,7 @@ export function Sheet() {
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [hoveredCell, setHoveredCell] = useState<CellPosition | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
+  const [selectionMode, setSelectionMode] = useState<SelectionMode>(null);
   const [rowCount, setRowCount] = useState(DEFAULT_ROWS);
   const [rowsToAdd, setRowsToAdd] = useState('1000');
 
@@ -193,6 +200,49 @@ export function Sheet() {
     [getCanvasPoint, scrollOffset, rowCount]
   );
 
+  const getColumnFromMouse = useCallback(
+    (clientX: number): number | null => {
+      const point = getCanvasPoint(clientX, 0);
+      if (!point) return null;
+
+      const col = Math.floor((point.x - HEADER_WIDTH + scrollOffset.x) / CELL_WIDTH);
+      return clamp(col, 0, DEFAULT_COLS - 1);
+    },
+    [getCanvasPoint, scrollOffset.x]
+  );
+
+  const getRowFromMouse = useCallback(
+    (clientY: number): number | null => {
+      const point = getCanvasPoint(0, clientY);
+      if (!point) return null;
+
+      const row = Math.floor((point.y - HEADER_HEIGHT + scrollOffset.y) / CELL_HEIGHT);
+      return clamp(row, 0, rowCount - 1);
+    },
+    [getCanvasPoint, scrollOffset.y, rowCount]
+  );
+
+  const selectColumns = useCallback(
+    (startCol: number, endCol: number) => {
+      const active = { row: 0, col: startCol };
+      setActiveCell(active);
+      setSelection({
+        start: active,
+        end: { row: rowCount - 1, col: endCol },
+      });
+    },
+    [rowCount]
+  );
+
+  const selectRows = useCallback((startRow: number, endRow: number) => {
+    const active = { row: startRow, col: 0 };
+    setActiveCell(active);
+    setSelection({
+      start: active,
+      end: { row: endRow, col: DEFAULT_COLS - 1 },
+    });
+  }, []);
+
   const getHeaderFromMouse = useCallback(
     (clientX: number, clientY: number): HeaderTarget | null => {
       const point = getCanvasPoint(clientX, clientY);
@@ -237,19 +287,15 @@ export function Sheet() {
         }
 
         if (header.type === 'column') {
-          const active = { row: 0, col: header.col };
-          setActiveCell(active);
-          setSelection({
-            start: active,
-            end: { row: rowCount - 1, col: header.col },
-          });
+          const startCol = e.shiftKey && activeCell ? activeCell.col : header.col;
+          selectColumns(startCol, header.col);
+          setSelectionMode('column');
+          setIsSelecting(true);
         } else if (header.type === 'row') {
-          const active = { row: header.row, col: 0 };
-          setActiveCell(active);
-          setSelection({
-            start: active,
-            end: { row: header.row, col: DEFAULT_COLS - 1 },
-          });
+          const startRow = e.shiftKey && activeCell ? activeCell.row : header.row;
+          selectRows(startRow, header.row);
+          setSelectionMode('row');
+          setIsSelecting(true);
         } else {
           const active = { row: 0, col: 0 };
           setActiveCell(active);
@@ -257,9 +303,10 @@ export function Sheet() {
             start: active,
             end: { row: rowCount - 1, col: DEFAULT_COLS - 1 },
           });
+          setSelectionMode(null);
+          setIsSelecting(false);
         }
 
-        setIsSelecting(false);
         setIsEditing(false);
         setHoveredCell(null);
         return;
@@ -275,31 +322,79 @@ export function Sheet() {
 
       setActiveCell(pos);
       setSelection({ start: pos, end: pos });
+      setSelectionMode('cell');
       setIsSelecting(true);
       setIsEditing(false);
     },
-    [getHeaderFromMouse, getCellFromMouse, isEditing, commitEdit, rowCount]
+    [
+      getHeaderFromMouse,
+      getCellFromMouse,
+      isEditing,
+      commitEdit,
+      activeCell,
+      rowCount,
+      selectColumns,
+      selectRows,
+    ]
   );
 
   // Handle mouse move
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
       const pos = getCellFromMouse(e.clientX, e.clientY);
-      setHoveredCell(pos);
 
-      if (isSelecting && selection && pos) {
+      if (!isSelecting || !selection) {
+        setHoveredCell(pos);
+        return;
+      }
+
+      if (selectionMode === 'column') {
+        const col = getColumnFromMouse(e.clientX);
+        if (col !== null) {
+          setHoveredCell(null);
+          setSelection({
+            start: selection.start,
+            end: { row: rowCount - 1, col },
+          });
+        }
+        return;
+      }
+
+      if (selectionMode === 'row') {
+        const row = getRowFromMouse(e.clientY);
+        if (row !== null) {
+          setHoveredCell(null);
+          setSelection({
+            start: selection.start,
+            end: { row, col: DEFAULT_COLS - 1 },
+          });
+        }
+        return;
+      }
+
+      setHoveredCell(pos);
+      if (pos) {
         setSelection({
           start: selection.start,
           end: pos,
         });
       }
     },
-    [getCellFromMouse, isSelecting, selection]
+    [
+      getCellFromMouse,
+      getColumnFromMouse,
+      getRowFromMouse,
+      isSelecting,
+      selection,
+      selectionMode,
+      rowCount,
+    ]
   );
 
   // Handle mouse up
   const handleMouseUp = useCallback(() => {
     setIsSelecting(false);
+    setSelectionMode(null);
   }, []);
 
   // Handle double click to edit
@@ -631,6 +726,7 @@ export function Sheet() {
           onMouseLeave={() => {
             setHoveredCell(null);
             setIsSelecting(false);
+            setSelectionMode(null);
           }}
           onDoubleClick={handleDoubleClick}
         />
