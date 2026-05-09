@@ -1,0 +1,572 @@
+'use client';
+
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useMemo,
+} from 'react';
+import {
+  CellData,
+  CellPosition,
+  Selection,
+  CELL_WIDTH,
+  CELL_HEIGHT,
+  HEADER_WIDTH,
+  HEADER_HEIGHT,
+  DEFAULT_ROWS,
+  DEFAULT_COLS,
+  getCellKey,
+  getColumnLabel,
+} from '@/lib/sheet-types';
+import { evaluateFormula } from '@/lib/formula-parser';
+import { useSpreadsheetRenderer } from '@/hooks/use-sheet-renderer';
+
+export function Sheet() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const [cells, setCells] = useState<Map<string, CellData>>(new Map());
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [activeCell, setActiveCell] = useState<CellPosition | null>(null);
+  const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState('');
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
+  const [hoveredCell, setHoveredCell] = useState<CellPosition | null>(null);
+  const [isSelecting, setIsSelecting] = useState(false);
+
+  const { render } = useSpreadsheetRenderer(canvasRef.current);
+
+  // Calculate visible rows/cols
+  const visibleRows = Math.ceil((canvasSize.height - HEADER_HEIGHT) / CELL_HEIGHT) + 1;
+  const visibleCols = Math.ceil((canvasSize.width - HEADER_WIDTH) / CELL_WIDTH) + 1;
+
+  // Evaluate all formulas
+  const computedCells = useMemo(() => {
+    const computed = new Map<string, CellData>();
+    cells.forEach((cell, key) => {
+      const newCell = { ...cell };
+      if (cell.formula) {
+        newCell.computedValue = evaluateFormula(cell.formula, cells);
+      } else {
+        newCell.computedValue = cell.value;
+      }
+      computed.set(key, newCell);
+    });
+    return computed;
+  }, [cells]);
+
+  // Resize canvas
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleResize = () => {
+      const rect = container.getBoundingClientRect();
+      setCanvasSize({ width: rect.width, height: rect.height });
+    };
+
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(container);
+    handleResize();
+
+    return () => resizeObserver.disconnect();
+  }, []);
+
+  // Update canvas dimensions
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = canvasSize.width * dpr;
+    canvas.height = canvasSize.height * dpr;
+    canvas.style.width = `${canvasSize.width}px`;
+    canvas.style.height = `${canvasSize.height}px`;
+
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.scale(dpr, dpr);
+    }
+  }, [canvasSize]);
+
+  // Render loop
+  useEffect(() => {
+    render({
+      cells: computedCells,
+      selection,
+      activeCell,
+      scrollOffset,
+      visibleRows,
+      visibleCols,
+      hoveredCell,
+      isEditing,
+    });
+  }, [
+    render,
+    computedCells,
+    selection,
+    activeCell,
+    scrollOffset,
+    visibleRows,
+    visibleCols,
+    hoveredCell,
+    isEditing,
+  ]);
+
+  // Get cell position from mouse coordinates
+  const getCellFromMouse = useCallback(
+    (clientX: number, clientY: number): CellPosition | null => {
+      const canvas = canvasRef.current;
+      if (!canvas) return null;
+
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+
+      if (x < HEADER_WIDTH || y < HEADER_HEIGHT) return null;
+
+      const col = Math.floor((x - HEADER_WIDTH + scrollOffset.x) / CELL_WIDTH);
+      const row = Math.floor((y - HEADER_HEIGHT + scrollOffset.y) / CELL_HEIGHT);
+
+      if (col < 0 || col >= DEFAULT_COLS || row < 0 || row >= DEFAULT_ROWS) {
+        return null;
+      }
+
+      return { row, col };
+    },
+    [scrollOffset]
+  );
+
+  // Handle mouse down
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      const pos = getCellFromMouse(e.clientX, e.clientY);
+      if (!pos) return;
+
+      // Commit any pending edit
+      if (isEditing && activeCell) {
+        commitEdit();
+      }
+
+      setActiveCell(pos);
+      setSelection({ start: pos, end: pos });
+      setIsSelecting(true);
+      setIsEditing(false);
+    },
+    [getCellFromMouse, isEditing, activeCell]
+  );
+
+  // Handle mouse move
+  const handleMouseMove = useCallback(
+    (e: React.MouseEvent) => {
+      const pos = getCellFromMouse(e.clientX, e.clientY);
+      setHoveredCell(pos);
+
+      if (isSelecting && selection && pos) {
+        setSelection({
+          start: selection.start,
+          end: pos,
+        });
+      }
+    },
+    [getCellFromMouse, isSelecting, selection]
+  );
+
+  // Handle mouse up
+  const handleMouseUp = useCallback(() => {
+    setIsSelecting(false);
+  }, []);
+
+  // Handle double click to edit
+  const handleDoubleClick = useCallback(
+    (e: React.MouseEvent) => {
+      const pos = getCellFromMouse(e.clientX, e.clientY);
+      if (!pos) return;
+
+      setActiveCell(pos);
+      setSelection({ start: pos, end: pos });
+      setIsEditing(true);
+
+      const key = getCellKey(pos.row, pos.col);
+      const cell = cells.get(key);
+      setEditValue(cell?.formula || cell?.value || '');
+    },
+    [getCellFromMouse, cells]
+  );
+
+  // Commit edit
+  const commitEdit = useCallback(() => {
+    if (!activeCell) return;
+
+    const key = getCellKey(activeCell.row, activeCell.col);
+    
+    if (editValue.trim() === '') {
+      setCells((prev) => {
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+    } else {
+      const isFormula = editValue.startsWith('=');
+      setCells((prev) => {
+        const next = new Map(prev);
+        next.set(key, {
+          value: isFormula ? '' : editValue,
+          formula: isFormula ? editValue : undefined,
+        });
+        return next;
+      });
+    }
+
+    setIsEditing(false);
+    setEditValue('');
+  }, [activeCell, editValue]);
+
+  // Handle keyboard navigation
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (!activeCell) return;
+
+      const { row, col } = activeCell;
+
+      if (isEditing) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitEdit();
+          // Move down
+          if (row < DEFAULT_ROWS - 1) {
+            const newPos = { row: row + 1, col };
+            setActiveCell(newPos);
+            setSelection({ start: newPos, end: newPos });
+          }
+        } else if (e.key === 'Tab') {
+          e.preventDefault();
+          commitEdit();
+          // Move right
+          if (col < DEFAULT_COLS - 1) {
+            const newPos = { row, col: col + 1 };
+            setActiveCell(newPos);
+            setSelection({ start: newPos, end: newPos });
+          }
+        } else if (e.key === 'Escape') {
+          setIsEditing(false);
+          setEditValue('');
+        }
+        return;
+      }
+
+      let newRow = row;
+      let newCol = col;
+
+      switch (e.key) {
+        case 'ArrowUp':
+          e.preventDefault();
+          newRow = Math.max(0, row - 1);
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          newRow = Math.min(DEFAULT_ROWS - 1, row + 1);
+          break;
+        case 'ArrowLeft':
+          e.preventDefault();
+          newCol = Math.max(0, col - 1);
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          newCol = Math.min(DEFAULT_COLS - 1, col + 1);
+          break;
+        case 'Tab':
+          e.preventDefault();
+          newCol = e.shiftKey
+            ? Math.max(0, col - 1)
+            : Math.min(DEFAULT_COLS - 1, col + 1);
+          break;
+        case 'Enter':
+          e.preventDefault();
+          setIsEditing(true);
+          const key = getCellKey(row, col);
+          const cell = cells.get(key);
+          setEditValue(cell?.formula || cell?.value || '');
+          return;
+        case 'Delete':
+        case 'Backspace':
+          if (!isEditing) {
+            e.preventDefault();
+            // Delete selected cells
+            if (selection) {
+              setCells((prev) => {
+                const next = new Map(prev);
+                const startRow = Math.min(selection.start.row, selection.end.row);
+                const endRow = Math.max(selection.start.row, selection.end.row);
+                const startCol = Math.min(selection.start.col, selection.end.col);
+                const endCol = Math.max(selection.start.col, selection.end.col);
+
+                for (let r = startRow; r <= endRow; r++) {
+                  for (let c = startCol; c <= endCol; c++) {
+                    next.delete(getCellKey(r, c));
+                  }
+                }
+                return next;
+              });
+            }
+          }
+          return;
+        default:
+          // Start editing on any printable character
+          if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
+            setIsEditing(true);
+            setEditValue(e.key);
+            return;
+          }
+          return;
+      }
+
+      const newPos = { row: newRow, col: newCol };
+      setActiveCell(newPos);
+
+      if (e.shiftKey && selection) {
+        setSelection({ start: selection.start, end: newPos });
+      } else {
+        setSelection({ start: newPos, end: newPos });
+      }
+
+      // Auto-scroll to keep active cell visible
+      const cellX = newCol * CELL_WIDTH;
+      const cellY = newRow * CELL_HEIGHT;
+      const viewWidth = canvasSize.width - HEADER_WIDTH;
+      const viewHeight = canvasSize.height - HEADER_HEIGHT;
+
+      setScrollOffset((prev) => {
+        let newX = prev.x;
+        let newY = prev.y;
+
+        if (cellX < prev.x) {
+          newX = cellX;
+        } else if (cellX + CELL_WIDTH > prev.x + viewWidth) {
+          newX = cellX + CELL_WIDTH - viewWidth;
+        }
+
+        if (cellY < prev.y) {
+          newY = cellY;
+        } else if (cellY + CELL_HEIGHT > prev.y + viewHeight) {
+          newY = cellY + CELL_HEIGHT - viewHeight;
+        }
+
+        return { x: newX, y: newY };
+      });
+    },
+    [activeCell, isEditing, selection, cells, canvasSize, commitEdit]
+  );
+
+  // Handle scroll
+  const handleWheel = useCallback(
+    (e: React.WheelEvent) => {
+      e.preventDefault();
+      
+      const maxScrollX = DEFAULT_COLS * CELL_WIDTH - (canvasSize.width - HEADER_WIDTH);
+      const maxScrollY = DEFAULT_ROWS * CELL_HEIGHT - (canvasSize.height - HEADER_HEIGHT);
+
+      setScrollOffset((prev) => ({
+        x: Math.max(0, Math.min(maxScrollX, prev.x + e.deltaX)),
+        y: Math.max(0, Math.min(maxScrollY, prev.y + e.deltaY)),
+      }));
+    },
+    [canvasSize]
+  );
+
+  // Focus input when editing
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [isEditing]);
+
+  // Calculate edit input position
+  const editInputStyle = useMemo(() => {
+    if (!activeCell || !isEditing) return { display: 'none' };
+
+    const x =
+      HEADER_WIDTH +
+      activeCell.col * CELL_WIDTH -
+      scrollOffset.x;
+    const y =
+      HEADER_HEIGHT +
+      activeCell.row * CELL_HEIGHT -
+      scrollOffset.y;
+
+    if (x < HEADER_WIDTH || y < HEADER_HEIGHT) {
+      return { display: 'none' };
+    }
+
+    return {
+      display: 'block',
+      left: x,
+      top: y,
+      width: CELL_WIDTH,
+      height: CELL_HEIGHT,
+    };
+  }, [activeCell, isEditing, scrollOffset]);
+
+  // Get display value for active cell
+  const activeCellDisplay = useMemo(() => {
+    if (!activeCell) return '';
+    const key = getCellKey(activeCell.row, activeCell.col);
+    const cell = computedCells.get(key);
+    if (!cell) return '';
+    return cell.formula || cell.value;
+  }, [activeCell, computedCells]);
+
+  // Get computed value for active cell
+  const activeCellValue = useMemo(() => {
+    if (!activeCell) return '';
+    const key = getCellKey(activeCell.row, activeCell.col);
+    const cell = computedCells.get(key);
+    if (!cell) return '';
+    return cell.computedValue !== undefined ? String(cell.computedValue) : cell.value;
+  }, [activeCell, computedCells]);
+
+  return (
+    <div className="flex h-full flex-col bg-card">
+      {/* Toolbar */}
+      <div className="flex items-center gap-2 border-b border-border bg-secondary/50 px-3 py-2">
+        <div className="flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-sm font-medium">
+          {activeCell ? `${getColumnLabel(activeCell.col)}${activeCell.row + 1}` : ''}
+        </div>
+        <div className="h-4 w-px bg-border" />
+        <div className="relative flex-1">
+          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path d="M4 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5z" />
+              <path d="M14 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5z" />
+              <path d="M4 15a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4z" />
+              <path d="M14 15a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4z" />
+            </svg>
+          </span>
+          <input
+            type="text"
+            value={isEditing ? editValue : activeCellDisplay}
+            onChange={(e) => {
+              if (isEditing) {
+                setEditValue(e.target.value);
+              } else if (activeCell) {
+                setIsEditing(true);
+                setEditValue(e.target.value);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                commitEdit();
+                canvasRef.current?.focus();
+              } else if (e.key === 'Escape') {
+                setIsEditing(false);
+                setEditValue('');
+                canvasRef.current?.focus();
+              }
+            }}
+            className="w-full rounded border border-border bg-card py-1 pl-8 pr-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            placeholder="Enter value or formula (e.g., =SUM(A1:A10))"
+          />
+        </div>
+        {activeCell && (
+          <div className="text-xs text-muted-foreground">
+            {activeCellValue !== activeCellDisplay && (
+              <span className="rounded bg-muted px-2 py-1">
+                = {activeCellValue}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Canvas Container */}
+      <div
+        ref={containerRef}
+        className="relative flex-1 overflow-hidden"
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
+      >
+        <canvas
+          ref={canvasRef}
+          className="cursor-cell"
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={() => {
+            setHoveredCell(null);
+            setIsSelecting(false);
+          }}
+          onDoubleClick={handleDoubleClick}
+          onWheel={handleWheel}
+        />
+
+        {/* Inline Editor */}
+        {isEditing && (
+          <input
+            ref={inputRef}
+            type="text"
+            value={editValue}
+            onChange={(e) => setEditValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitEdit();
+                if (activeCell && activeCell.row < DEFAULT_ROWS - 1) {
+                  const newPos = { row: activeCell.row + 1, col: activeCell.col };
+                  setActiveCell(newPos);
+                  setSelection({ start: newPos, end: newPos });
+                }
+                containerRef.current?.focus();
+              } else if (e.key === 'Tab') {
+                e.preventDefault();
+                commitEdit();
+                if (activeCell && activeCell.col < DEFAULT_COLS - 1) {
+                  const newPos = { row: activeCell.row, col: activeCell.col + 1 };
+                  setActiveCell(newPos);
+                  setSelection({ start: newPos, end: newPos });
+                }
+                containerRef.current?.focus();
+              } else if (e.key === 'Escape') {
+                setIsEditing(false);
+                setEditValue('');
+                containerRef.current?.focus();
+              }
+            }}
+            onBlur={() => {
+              commitEdit();
+            }}
+            className="absolute border-2 border-primary bg-card px-1 text-sm outline-none"
+            style={editInputStyle as React.CSSProperties}
+          />
+        )}
+      </div>
+
+      {/* Status Bar */}
+      <div className="flex items-center justify-between border-t border-border bg-secondary/50 px-3 py-1 text-xs text-muted-foreground">
+        <div>
+          {selection && (
+            <>
+              {Math.abs(selection.end.row - selection.start.row) + 1} ×{' '}
+              {Math.abs(selection.end.col - selection.start.col) + 1} cells selected
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-4">
+          <span>Rows: {DEFAULT_ROWS}</span>
+          <span>Columns: {DEFAULT_COLS}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
