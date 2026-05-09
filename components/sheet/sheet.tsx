@@ -154,6 +154,8 @@ export function Sheet() {
   // Handle mouse down
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
+      containerRef.current?.focus();
+
       const pos = getCellFromMouse(e.clientX, e.clientY);
       if (!pos) return;
 
@@ -239,6 +241,15 @@ export function Sheet() {
   // Handle keyboard navigation
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && !isEditing) {
+        e.preventDefault();
+        const start = { row: 0, col: 0 };
+        const end = { row: rowCount - 1, col: DEFAULT_COLS - 1 };
+        setActiveCell(start);
+        setSelection({ start, end });
+        return;
+      }
+
       if (!activeCell) return;
 
       const { row, col } = activeCell;
