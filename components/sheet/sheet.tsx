@@ -25,6 +25,11 @@ import { useSheetRenderer } from '@/hooks/use-sheet-renderer';
 
 const VERTICAL_SCROLLBAR_WIDTH = 16;
 
+type HeaderTarget =
+  | { type: 'column'; col: number }
+  | { type: 'row'; row: number }
+  | { type: 'corner' };
+
 export function Sheet() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -127,15 +132,52 @@ export function Sheet() {
     isEditing,
   ]);
 
+  const getCanvasPoint = useCallback((clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: clientX - rect.left,
+      y: clientY - rect.top,
+    };
+  }, []);
+
+  // Commit edit
+  const commitEdit = useCallback(() => {
+    if (!activeCell) return;
+
+    const key = getCellKey(activeCell.row, activeCell.col);
+
+    if (editValue.trim() === '') {
+      setCells((prev) => {
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+    } else {
+      const isFormula = editValue.startsWith('=');
+      setCells((prev) => {
+        const next = new Map(prev);
+        next.set(key, {
+          value: isFormula ? '' : editValue,
+          formula: isFormula ? editValue : undefined,
+        });
+        return next;
+      });
+    }
+
+    setIsEditing(false);
+    setEditValue('');
+  }, [activeCell, editValue]);
+
   // Get cell position from mouse coordinates
   const getCellFromMouse = useCallback(
     (clientX: number, clientY: number): CellPosition | null => {
-      const canvas = canvasRef.current;
-      if (!canvas) return null;
+      const point = getCanvasPoint(clientX, clientY);
+      if (!point) return null;
 
-      const rect = canvas.getBoundingClientRect();
-      const x = clientX - rect.left;
-      const y = clientY - rect.top;
+      const { x, y } = point;
 
       if (x < HEADER_WIDTH || y < HEADER_HEIGHT) return null;
 
@@ -148,7 +190,39 @@ export function Sheet() {
 
       return { row, col };
     },
-    [scrollOffset, rowCount]
+    [getCanvasPoint, scrollOffset, rowCount]
+  );
+
+  const getHeaderFromMouse = useCallback(
+    (clientX: number, clientY: number): HeaderTarget | null => {
+      const point = getCanvasPoint(clientX, clientY);
+      if (!point) return null;
+
+      const { x, y } = point;
+
+      if (x < 0 || y < 0) return null;
+
+      if (x < HEADER_WIDTH && y < HEADER_HEIGHT) {
+        return { type: 'corner' };
+      }
+
+      if (y < HEADER_HEIGHT) {
+        const col = Math.floor((x - HEADER_WIDTH + scrollOffset.x) / CELL_WIDTH);
+        if (col >= 0 && col < DEFAULT_COLS) {
+          return { type: 'column', col };
+        }
+      }
+
+      if (x < HEADER_WIDTH) {
+        const row = Math.floor((y - HEADER_HEIGHT + scrollOffset.y) / CELL_HEIGHT);
+        if (row >= 0 && row < rowCount) {
+          return { type: 'row', row };
+        }
+      }
+
+      return null;
+    },
+    [getCanvasPoint, scrollOffset, rowCount]
   );
 
   // Handle mouse down
@@ -156,11 +230,46 @@ export function Sheet() {
     (e: React.MouseEvent) => {
       containerRef.current?.focus();
 
+      const header = getHeaderFromMouse(e.clientX, e.clientY);
+      if (header) {
+        if (isEditing) {
+          commitEdit();
+        }
+
+        if (header.type === 'column') {
+          const active = { row: 0, col: header.col };
+          setActiveCell(active);
+          setSelection({
+            start: active,
+            end: { row: rowCount - 1, col: header.col },
+          });
+        } else if (header.type === 'row') {
+          const active = { row: header.row, col: 0 };
+          setActiveCell(active);
+          setSelection({
+            start: active,
+            end: { row: header.row, col: DEFAULT_COLS - 1 },
+          });
+        } else {
+          const active = { row: 0, col: 0 };
+          setActiveCell(active);
+          setSelection({
+            start: active,
+            end: { row: rowCount - 1, col: DEFAULT_COLS - 1 },
+          });
+        }
+
+        setIsSelecting(false);
+        setIsEditing(false);
+        setHoveredCell(null);
+        return;
+      }
+
       const pos = getCellFromMouse(e.clientX, e.clientY);
       if (!pos) return;
 
       // Commit any pending edit
-      if (isEditing && activeCell) {
+      if (isEditing) {
         commitEdit();
       }
 
@@ -169,7 +278,7 @@ export function Sheet() {
       setIsSelecting(true);
       setIsEditing(false);
     },
-    [getCellFromMouse, isEditing, activeCell]
+    [getHeaderFromMouse, getCellFromMouse, isEditing, commitEdit, rowCount]
   );
 
   // Handle mouse move
@@ -209,34 +318,6 @@ export function Sheet() {
     },
     [getCellFromMouse, cells]
   );
-
-  // Commit edit
-  const commitEdit = useCallback(() => {
-    if (!activeCell) return;
-
-    const key = getCellKey(activeCell.row, activeCell.col);
-
-    if (editValue.trim() === '') {
-      setCells((prev) => {
-        const next = new Map(prev);
-        next.delete(key);
-        return next;
-      });
-    } else {
-      const isFormula = editValue.startsWith('=');
-      setCells((prev) => {
-        const next = new Map(prev);
-        next.set(key, {
-          value: isFormula ? '' : editValue,
-          formula: isFormula ? editValue : undefined,
-        });
-        return next;
-      });
-    }
-
-    setIsEditing(false);
-    setEditValue('');
-  }, [activeCell, editValue]);
 
   // Handle keyboard navigation
   const handleKeyDown = useCallback(

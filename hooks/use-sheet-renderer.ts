@@ -55,6 +55,19 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
       const offsetX = -(scrollOffset.x % CELL_WIDTH);
       const offsetY = -(scrollOffset.y % CELL_HEIGHT);
 
+      const selectionBounds = selection
+        ? {
+            startRow: Math.min(selection.start.row, selection.end.row),
+            endRow: Math.max(selection.start.row, selection.end.row),
+            startCol: Math.min(selection.start.col, selection.end.col),
+            endCol: Math.max(selection.start.col, selection.end.col),
+          }
+        : null;
+      const selectionCoversAllRows =
+        selectionBounds?.startRow === 0 && selectionBounds.endRow === rowCount - 1;
+      const selectionCoversAllCols =
+        selectionBounds?.startCol === 0 && selectionBounds.endCol === DEFAULT_COLS - 1;
+
       // Draw cell backgrounds and content
       ctx.save();
       ctx.beginPath();
@@ -68,11 +81,11 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
 
           // Cell background
           const isSelected =
-            selection &&
-            row >= Math.min(selection.start.row, selection.end.row) &&
-            row <= Math.max(selection.start.row, selection.end.row) &&
-            col >= Math.min(selection.start.col, selection.end.col) &&
-            col <= Math.max(selection.start.col, selection.end.col);
+            selectionBounds &&
+            row >= selectionBounds.startRow &&
+            row <= selectionBounds.endRow &&
+            col >= selectionBounds.startCol &&
+            col <= selectionBounds.endCol;
           
           const isActive = activeCell && activeCell.row === row && activeCell.col === col;
           const isHovered = hoveredCell && hoveredCell.row === row && hoveredCell.col === col;
@@ -122,16 +135,11 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
       }
 
       // Draw selection border
-      if (selection) {
-        const selStartRow = Math.min(selection.start.row, selection.end.row);
-        const selEndRow = Math.max(selection.start.row, selection.end.row);
-        const selStartCol = Math.min(selection.start.col, selection.end.col);
-        const selEndCol = Math.max(selection.start.col, selection.end.col);
-
-        const x = HEADER_WIDTH + offsetX + (selStartCol - startCol) * CELL_WIDTH;
-        const y = HEADER_HEIGHT + offsetY + (selStartRow - startRow) * CELL_HEIGHT;
-        const w = (selEndCol - selStartCol + 1) * CELL_WIDTH;
-        const h = (selEndRow - selStartRow + 1) * CELL_HEIGHT;
+      if (selectionBounds) {
+        const x = HEADER_WIDTH + offsetX + (selectionBounds.startCol - startCol) * CELL_WIDTH;
+        const y = HEADER_HEIGHT + offsetY + (selectionBounds.startRow - startRow) * CELL_HEIGHT;
+        const w = (selectionBounds.endCol - selectionBounds.startCol + 1) * CELL_WIDTH;
+        const h = (selectionBounds.endRow - selectionBounds.startRow + 1) * CELL_HEIGHT;
 
         ctx.strokeStyle = '#1a73e8';
         ctx.lineWidth = 2;
@@ -162,9 +170,10 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
         const y = HEADER_HEIGHT + offsetY + (row - startRow) * CELL_HEIGHT;
         
         const isRowSelected =
-          selection &&
-          row >= Math.min(selection.start.row, selection.end.row) &&
-          row <= Math.max(selection.start.row, selection.end.row);
+          selectionBounds &&
+          row >= selectionBounds.startRow &&
+          row <= selectionBounds.endRow &&
+          (!selectionCoversAllRows || selectionCoversAllCols);
 
         if (isRowSelected) {
           ctx.fillStyle = '#e3f2fd';
@@ -190,9 +199,10 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
         const x = HEADER_WIDTH + offsetX + (col - startCol) * CELL_WIDTH;
         
         const isColSelected =
-          selection &&
-          col >= Math.min(selection.start.col, selection.end.col) &&
-          col <= Math.max(selection.start.col, selection.end.col);
+          selectionBounds &&
+          col >= selectionBounds.startCol &&
+          col <= selectionBounds.endCol &&
+          (!selectionCoversAllCols || selectionCoversAllRows);
 
         if (isColSelected) {
           ctx.fillStyle = '#e3f2fd';
