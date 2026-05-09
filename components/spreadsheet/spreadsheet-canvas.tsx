@@ -316,6 +316,7 @@ export function SpreadsheetCanvas() {
         default:
           // Start editing on any printable character
           if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+            e.preventDefault();
             setIsEditing(true);
             setEditValue(e.key);
             return;
