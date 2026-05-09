@@ -27,13 +27,6 @@ export default function Home() {
             <p className="text-xs text-muted-foreground">Untitled spreadsheet</p>
           </div>
         </div>
-        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span className="hidden sm:inline">Use arrow keys to navigate</span>
-          <span className="hidden sm:inline">•</span>
-          <span className="hidden sm:inline">Enter to edit</span>
-          <span className="hidden sm:inline">•</span>
-          <span>Formulas: =SUM, =AVERAGE, =MIN, =MAX, =COUNT</span>
-        </div>
       </header>
 
       {/* Spreadsheet */}
