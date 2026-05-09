@@ -22,7 +22,7 @@ export interface SheetState {
 }
 
 export const CELL_WIDTH = 100;
-export const CELL_HEIGHT = 28;
+export const CELL_HEIGHT = 21;
 export const HEADER_WIDTH = 50;
 export const HEADER_HEIGHT = 28;
 export const DEFAULT_ROWS = 100;
@@ -45,15 +45,15 @@ export function getColumnLabel(col: number): string {
 export function parseCellReference(ref: string): CellPosition | null {
   const match = ref.match(/^([A-Z]+)(\d+)$/i);
   if (!match) return null;
-  
+
   const colStr = match[1].toUpperCase();
   const row = parseInt(match[2], 10) - 1;
-  
+
   let col = 0;
   for (let i = 0; i < colStr.length; i++) {
     col = col * 26 + (colStr.charCodeAt(i) - 64);
   }
   col -= 1;
-  
+
   return { row, col };
 }

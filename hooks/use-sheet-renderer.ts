@@ -57,11 +57,11 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
 
       const selectionBounds = selection
         ? {
-            startRow: Math.min(selection.start.row, selection.end.row),
-            endRow: Math.max(selection.start.row, selection.end.row),
-            startCol: Math.min(selection.start.col, selection.end.col),
-            endCol: Math.max(selection.start.col, selection.end.col),
-          }
+          startRow: Math.min(selection.start.row, selection.end.row),
+          endRow: Math.max(selection.start.row, selection.end.row),
+          startCol: Math.min(selection.start.col, selection.end.col),
+          endCol: Math.max(selection.start.col, selection.end.col),
+        }
         : null;
       const selectionCoversAllRows =
         selectionBounds?.startRow === 0 && selectionBounds.endRow === rowCount - 1;
@@ -86,7 +86,7 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
             row <= selectionBounds.endRow &&
             col >= selectionBounds.startCol &&
             col <= selectionBounds.endCol;
-          
+
           const isActive = activeCell && activeCell.row === row && activeCell.col === col;
           const isHovered = hoveredCell && hoveredCell.row === row && hoveredCell.col === col;
 
@@ -115,8 +115,8 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
             ctx.textBaseline = 'middle';
             ctx.textAlign = 'left';
 
-            const displayValue = cell.computedValue !== undefined 
-              ? String(cell.computedValue) 
+            const displayValue = cell.computedValue !== undefined
+              ? String(cell.computedValue)
               : cell.value;
 
             // Truncate text if too long
@@ -165,10 +165,10 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
       // Draw row headers
       ctx.fillStyle = '#f8fafc';
       ctx.fillRect(0, HEADER_HEIGHT, HEADER_WIDTH, height - HEADER_HEIGHT);
-      
+
       for (let row = startRow; row <= endRow; row++) {
         const y = HEADER_HEIGHT + offsetY + (row - startRow) * CELL_HEIGHT;
-        
+
         const isRowSelected =
           selectionBounds &&
           row >= selectionBounds.startRow &&
@@ -185,7 +185,7 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
         ctx.strokeRect(0.5, y + 0.5, HEADER_WIDTH, CELL_HEIGHT);
 
         ctx.fillStyle = isRowSelected ? '#1a73e8' : '#64748b';
-        ctx.font = isRowSelected ? 'bold 12px system-ui' : '12px system-ui';
+        ctx.font = isRowSelected ? 'bold 10px system-ui' : '10px system-ui';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(row + 1), HEADER_WIDTH / 2, y + CELL_HEIGHT / 2);
@@ -197,7 +197,7 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
 
       for (let col = startCol; col <= endCol; col++) {
         const x = HEADER_WIDTH + offsetX + (col - startCol) * CELL_WIDTH;
-        
+
         const isColSelected =
           selectionBounds &&
           col >= selectionBounds.startCol &&
