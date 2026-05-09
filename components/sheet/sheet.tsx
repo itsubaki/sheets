@@ -434,7 +434,7 @@ export function Sheet() {
     <div className="flex h-full flex-col bg-card">
       {/* Toolbar */}
       <div className="flex items-center gap-2 border-b border-border bg-secondary/50 px-3 py-2">
-        <div className="flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-sm font-medium">
+        <div className="flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-sm font-mono font-medium min-w-[42px]">
           {activeCell ? `${getColumnLabel(activeCell.col)}${activeCell.row + 1}` : ''}
         </div>
         <div className="h-4 w-px bg-border" />
