@@ -103,6 +103,7 @@ export function SpreadsheetCanvas() {
       visibleRows,
       visibleCols,
       hoveredCell,
+      isEditing,
     });
   }, [
     render,
@@ -113,6 +114,7 @@ export function SpreadsheetCanvas() {
     visibleRows,
     visibleCols,
     hoveredCell,
+    isEditing,
   ]);
 
   // Get cell position from mouse coordinates

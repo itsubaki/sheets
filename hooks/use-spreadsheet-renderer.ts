@@ -19,6 +19,7 @@ interface RendererOptions {
   visibleRows: number;
   visibleCols: number;
   hoveredCell: CellPosition | null;
+  isEditing: boolean;
 }
 
 export function useSpreadsheetRenderer(canvas: HTMLCanvasElement | null) {
@@ -34,7 +35,7 @@ export function useSpreadsheetRenderer(canvas: HTMLCanvasElement | null) {
       const dpr = window.devicePixelRatio || 1;
       dprRef.current = dpr;
 
-      const { cells, selection, activeCell, scrollOffset, visibleRows, visibleCols, hoveredCell } =
+      const { cells, selection, activeCell, scrollOffset, visibleRows, visibleCols, hoveredCell, isEditing } =
         options;
 
       const width = canvas.width / dpr;
@@ -90,10 +91,10 @@ export function useSpreadsheetRenderer(canvas: HTMLCanvasElement | null) {
           ctx.lineWidth = 1;
           ctx.strokeRect(x + 0.5, y + 0.5, CELL_WIDTH, CELL_HEIGHT);
 
-          // Cell content
+          // Cell content (skip only when editing the active cell)
           const key = getCellKey(row, col);
           const cell = cells.get(key);
-          if (cell && !isActive) {
+          if (cell && !(isActive && isEditing)) {
             ctx.fillStyle = '#1a1a1a';
             ctx.font = '13px system-ui, -apple-system, sans-serif';
             ctx.textBaseline = 'middle';
