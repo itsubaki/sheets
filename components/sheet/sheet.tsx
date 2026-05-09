@@ -579,7 +579,7 @@ export function Sheet() {
               }
             }}
             aria-label="追加する行数"
-            className="h-6 w-20 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className="no-spinner h-6 w-20 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
 
           <button

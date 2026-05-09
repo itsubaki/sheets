@@ -130,3 +130,15 @@
     @apply bg-background text-foreground;
   }
 }
+
+@layer utilities {
+  .no-spinner {
+    -moz-appearance: textfield;
+  }
+
+  .no-spinner::-webkit-outer-spin-button,
+  .no-spinner::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
