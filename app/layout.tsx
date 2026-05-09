@@ -7,8 +7,8 @@ const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'sheets',
-  description: 'A spreadsheet application',
+  title: 'Sheets',
+  description: 'A web application for spreadsheets',
   generator: 'v0.app',
   icons: {
     icon: [
