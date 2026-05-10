@@ -955,7 +955,7 @@ export function Sheet() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
       {/* Toolbar */}
-      <div className="flex items-center gap-1 border-b border-border bg-secondary/50 px-3 py-1">
+      <div className="flex items-center gap-1 bg-secondary/50 px-3 py-1">
         <div className="flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-xs font-mono font-medium min-w-[92px]">
           {(() => {
             if (selection && (selection.start.row !== selection.end.row || selection.start.col !== selection.end.col)) {
@@ -1067,10 +1067,10 @@ export function Sheet() {
         />
 
         <div
-          className="absolute right-0 top-0 border-b border-l border-border bg-[#f8fafc]"
+          className="absolute right-0 top-0 border-b border-l border-border bg-[#f8fafc] border-t-1"
           style={{
             width: VERTICAL_SCROLLBAR_WIDTH,
-            height: HEADER_HEIGHT,
+            height: HEADER_HEIGHT + 1,
           }}
         />
         <div
