@@ -723,6 +723,17 @@ export function Sheet() {
     rowCount * CELL_HEIGHT - (canvasSize.height - HEADER_HEIGHT)
   );
 
+  useEffect(() => {
+    setScrollOffset((prev) => {
+      const next = {
+        x: clamp(prev.x, 0, maxScrollX),
+        y: clamp(prev.y, 0, maxScrollY),
+      };
+
+      return next.x === prev.x && next.y === prev.y ? prev : next;
+    });
+  }, [maxScrollX, maxScrollY]);
+
   // Handle scroll (wheel) with passive: false
   useEffect(() => {
     const container = containerRef.current;
@@ -798,7 +809,7 @@ export function Sheet() {
   }, [activeCell, computedCells]);
 
   return (
-    <div className="flex h-full flex-col bg-card">
+    <div className="flex h-full min-h-0 flex-col bg-card">
       {/* Toolbar */}
       <div className="flex items-center gap-2 border-b border-border bg-secondary/50 px-3 py-2">
         <div className="flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-sm font-mono font-medium min-w-[52px]">
@@ -874,7 +885,7 @@ export function Sheet() {
       {/* Canvas Container */}
       <div
         ref={containerRef}
-        className="relative flex-1 overflow-hidden"
+        className="relative min-h-0 flex-1 overflow-hidden"
         tabIndex={0}
         onKeyDown={handleKeyDown}
       >

@@ -28,7 +28,7 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="flex-1">
+      <div className="min-h-0 flex-1">
         <Sheet />
       </div>
     </main>
