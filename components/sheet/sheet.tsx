@@ -959,8 +959,8 @@ export function Sheet() {
                 handleAddRows();
               }
             }}
-            aria-label="追加する行数"
-            className="no-spinner h-6 w-20 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            aria-label="Lines to add"
+            className="no-spinner h-6 w-14 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
 
           <button
@@ -968,7 +968,7 @@ export function Sheet() {
             onClick={handleAddRows}
             className="rounded border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
           >
-            Add
+            Lines to add
           </button>
         </div>
         <div className="flex items-center gap-4">
