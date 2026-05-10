@@ -956,7 +956,7 @@ export function Sheet() {
     <div className="flex h-full min-h-0 flex-col bg-card">
       {/* Toolbar */}
       <div className="flex items-center gap-1 bg-secondary/50 px-3 py-1">
-        <div className="flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-xs font-mono font-medium min-w-[92px]">
+        <div className="flex items-center gap-1 h-8 rounded border border-border bg-card px-2 text-xs font-mono font-medium min-w-[92px]">
           {(() => {
             if (selection && (selection.start.row !== selection.end.row || selection.start.col !== selection.end.col)) {
               const startRow = Math.min(selection.start.row, selection.end.row);
@@ -1005,7 +1005,8 @@ export function Sheet() {
                 containerRef.current?.focus();
               }
             }}
-            className="w-full rounded border border-border bg-card py-1 pl-2 pr-2 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className="w-full h-8 rounded border border-border bg-card px-2 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            style={{ minHeight: 0, boxSizing: 'border-box' }}
           />
           {editorSurface === 'toolbar' && autocompleteMenu}
         </div>
@@ -1021,7 +1022,7 @@ export function Sheet() {
         <button
           type="button"
           onClick={handleExportCsv}
-          className="inline-flex flex-shrink-0 items-center gap-2 rounded border border-border bg-card px-3 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
+          className="inline-flex flex-shrink-0 items-center gap-2 h-8 rounded border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
           aria-label="Export CSV"
         >
           <Download className="h-4 w-4" aria-hidden="true" />
