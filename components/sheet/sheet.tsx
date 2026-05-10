@@ -1036,7 +1036,7 @@ export function Sheet() {
       {/* Canvas Container */}
       <div
         ref={containerRef}
-        className="relative min-h-0 flex-1 overflow-hidden"
+        className="relative min-h-0 flex-1 overflow-hidden outline-none"
         tabIndex={0}
         onKeyDown={handleKeyDown}
       >
