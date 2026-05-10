@@ -966,7 +966,7 @@ export function Sheet() {
           <button
             type="button"
             onClick={handleAddRows}
-            className="rounded border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
+            className="rounded border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary text-left"
           >
             Lines to add
           </button>
