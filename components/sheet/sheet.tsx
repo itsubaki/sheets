@@ -893,7 +893,7 @@ export function Sheet() {
     return {
       display: 'block',
       left: x,
-      top: y,
+      top: y - 2,
       width: CELL_WIDTH,
       height: CELL_HEIGHT,
     };
