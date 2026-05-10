@@ -134,8 +134,8 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
         }
       }
 
-      // Draw selection border
-      if (selectionBounds) {
+      // Draw selection border (not during editing)
+      if (selectionBounds && !isEditing) {
         const x = HEADER_WIDTH + offsetX + (selectionBounds.startCol - startCol) * CELL_WIDTH;
         const y = HEADER_HEIGHT + offsetY + (selectionBounds.startRow - startRow) * CELL_HEIGHT;
         const w = (selectionBounds.endCol - selectionBounds.startCol + 1) * CELL_WIDTH;
@@ -146,8 +146,8 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
         ctx.strokeRect(x + 1, y + 1, w - 1, h - 1);
       }
 
-      // Draw active cell border
-      if (activeCell) {
+      // Draw active cell border (only when not editing)
+      if (activeCell && !isEditing) {
         const x = HEADER_WIDTH + offsetX + (activeCell.col - startCol) * CELL_WIDTH;
         const y = HEADER_HEIGHT + offsetY + (activeCell.row - startRow) * CELL_HEIGHT;
 

@@ -1111,7 +1111,7 @@ export function Sheet() {
               onBlur={() => {
                 commitEdit();
               }}
-              className="h-full w-full border-2 border-primary bg-card px-1 text-sm outline-none"
+              className="h-full w-full border-2 border-transparent bg-card px-1 text-sm outline-none focus:ring-2 focus:ring-blue-400/40 focus:border-blue-400 transition-shadow"
             />
             {editorSurface === 'inline' && autocompleteMenu}
           </div>
