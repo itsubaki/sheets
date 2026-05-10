@@ -971,23 +971,7 @@ export function Sheet() {
             }
           })()}
         </div>
-        <div className="h-4 w-px bg-border" />
         <div className="relative flex-1">
-          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M4 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5z" />
-              <path d="M14 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5z" />
-              <path d="M4 15a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4z" />
-              <path d="M14 15a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4z" />
-            </svg>
-          </span>
           <input
             ref={formulaBarRef}
             type="text"
@@ -1021,7 +1005,7 @@ export function Sheet() {
                 containerRef.current?.focus();
               }
             }}
-            className="w-full rounded border border-border bg-card py-1 pl-8 pr-2 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className="w-full rounded border border-border bg-card py-1 pl-2 pr-2 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
           {editorSurface === 'toolbar' && autocompleteMenu}
         </div>
