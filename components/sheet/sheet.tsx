@@ -21,7 +21,7 @@ import {
   getCellKey,
   getColumnLabel,
 } from '@/lib/sheet-types';
-import { evaluateFormula } from '@/lib/formula-parser';
+import { evaluateFormula, FORMULA_FUNCTIONS } from '@/lib/formula-parser';
 import { useSheetRenderer } from '@/hooks/use-sheet-renderer';
 
 const VERTICAL_SCROLLBAR_WIDTH = 16;
@@ -32,6 +32,8 @@ type HeaderTarget =
   | { type: 'corner' };
 
 type SelectionMode = 'cell' | 'column' | 'row' | null;
+type EditorSurface = 'toolbar' | 'inline';
+type FormulaFunction = (typeof FORMULA_FUNCTIONS)[number];
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -158,6 +160,7 @@ export function Sheet() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const formulaBarRef = useRef<HTMLInputElement>(null);
   const verticalScrollbarRef = useRef<HTMLDivElement>(null);
 
   const [cells, setCells] = useState<Map<string, CellData>>(new Map());
@@ -172,6 +175,8 @@ export function Sheet() {
   const [selectionMode, setSelectionMode] = useState<SelectionMode>(null);
   const [rowCount, setRowCount] = useState(DEFAULT_ROWS);
   const [rowsToAdd, setRowsToAdd] = useState('1000');
+  const [editorSurface, setEditorSurface] = useState<EditorSurface>('inline');
+  const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(0);
 
   const { render } = useSheetRenderer(canvasRef.current);
 
@@ -183,6 +188,26 @@ export function Sheet() {
   const computedCells = useMemo(() => {
     return getComputedCells(cells);
   }, [cells]);
+
+  const formulaAutocomplete = useMemo(() => {
+    if (!isEditing || !editValue.startsWith('=')) {
+      return { query: '', suggestions: [] as FormulaFunction[] };
+    }
+
+    const match = editValue.match(/^=\s*([A-Za-z]*)$/);
+    if (!match) {
+      return { query: '', suggestions: [] as FormulaFunction[] };
+    }
+
+    const query = match[1].toUpperCase();
+    const suggestions = FORMULA_FUNCTIONS.filter((formulaFunction) =>
+      query === '' || formulaFunction.name.startsWith(query)
+    );
+
+    return { query, suggestions };
+  }, [editValue, isEditing]);
+
+  const showFormulaAutocomplete = formulaAutocomplete.suggestions.length > 0;
 
   // Resize canvas
   useEffect(() => {
@@ -220,6 +245,10 @@ export function Sheet() {
       ctx.scale(dpr, dpr);
     }
   }, [canvasSize]);
+
+  useEffect(() => {
+    setSelectedSuggestionIndex(0);
+  }, [formulaAutocomplete.query]);
 
   // Render loop
   useEffect(() => {
@@ -284,7 +313,29 @@ export function Sheet() {
 
     setIsEditing(false);
     setEditValue('');
+    setSelectedSuggestionIndex(0);
   }, [activeCell, editValue]);
+
+  const focusActiveEditor = useCallback((cursorPosition?: number) => {
+    const target = editorSurface === 'toolbar' ? formulaBarRef.current : inputRef.current;
+    if (!target) return;
+
+    target.focus();
+
+    if (cursorPosition !== undefined) {
+      requestAnimationFrame(() => {
+        target.setSelectionRange(cursorPosition, cursorPosition);
+      });
+    }
+  }, [editorSurface]);
+
+  const applyFormulaSuggestion = useCallback((name: string) => {
+    const nextValue = `=${name}()`;
+    setEditValue(nextValue);
+    setIsEditing(true);
+    setSelectedSuggestionIndex(0);
+    focusActiveEditor(nextValue.length - 1);
+  }, [focusActiveEditor]);
 
   // Get cell position from mouse coordinates
   const getCellFromMouse = useCallback(
@@ -514,6 +565,7 @@ export function Sheet() {
       setActiveCell(pos);
       setSelection({ start: pos, end: pos });
       setIsEditing(true);
+      setEditorSurface('inline');
 
       const key = getCellKey(pos.row, pos.col);
       const cell = cells.get(key);
@@ -573,6 +625,10 @@ export function Sheet() {
     (e: React.KeyboardEvent) => {
       if (!activeCell) return false;
 
+      if (showFormulaAutocomplete) {
+        return false;
+      }
+
       const nextPosition = getNavigationTarget(e.key, activeCell, rowCount, {
         shiftKey: e.shiftKey,
         enterMoves: true,
@@ -586,8 +642,45 @@ export function Sheet() {
       containerRef.current?.focus();
       return true;
     },
-    [activeCell, commitEdit, moveActiveCell, rowCount]
+    [activeCell, commitEdit, moveActiveCell, rowCount, showFormulaAutocomplete]
   );
+
+  const handleSuggestionNavigation = useCallback((e: React.KeyboardEvent) => {
+    if (!showFormulaAutocomplete) {
+      return false;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      setSelectedSuggestionIndex((current) =>
+        (current + 1) % formulaAutocomplete.suggestions.length
+      );
+      return true;
+    }
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      setSelectedSuggestionIndex((current) =>
+        (current - 1 + formulaAutocomplete.suggestions.length) %
+        formulaAutocomplete.suggestions.length
+      );
+      return true;
+    }
+
+    if (e.key === 'Tab' || e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      const suggestion = formulaAutocomplete.suggestions[selectedSuggestionIndex];
+      if (suggestion) {
+        applyFormulaSuggestion(suggestion.name);
+      }
+      return true;
+    }
+
+    return false;
+  }, [applyFormulaSuggestion, formulaAutocomplete.suggestions, selectedSuggestionIndex, showFormulaAutocomplete]);
 
   // Handle keyboard navigation
   const handleKeyDown = useCallback(
@@ -606,6 +699,10 @@ export function Sheet() {
       const { row, col } = activeCell;
 
       if (isEditing) {
+        if (handleSuggestionNavigation(e)) {
+          return;
+        }
+
         if (commitEditAndNavigate(e)) {
           return;
         }
@@ -636,6 +733,7 @@ export function Sheet() {
         case 'Enter': {
           e.preventDefault();
           setIsEditing(true);
+          setEditorSurface('inline');
           const key = getCellKey(row, col);
           const cell = cells.get(key);
           setEditValue(cell?.formula || cell?.value || '');
@@ -669,6 +767,7 @@ export function Sheet() {
           if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
             e.preventDefault();
             setIsEditing(true);
+            setEditorSurface('inline');
             setEditValue(e.key);
             return;
           }
@@ -683,6 +782,7 @@ export function Sheet() {
       commitEditAndNavigate,
       moveActiveCell,
       rowCount,
+      handleSuggestionNavigation,
     ]
   );
 
@@ -759,10 +859,19 @@ export function Sheet() {
 
   // Focus input when editing
   useEffect(() => {
-    if (isEditing && inputRef.current) {
+    if (!isEditing) {
+      return;
+    }
+
+    if (editorSurface === 'toolbar' && formulaBarRef.current) {
+      formulaBarRef.current.focus();
+      return;
+    }
+
+    if (editorSurface === 'inline' && inputRef.current) {
       inputRef.current.focus();
     }
-  }, [isEditing]);
+  }, [editorSurface, isEditing]);
 
   // Calculate edit input position
   const editInputStyle = useMemo(() => {
@@ -808,6 +917,34 @@ export function Sheet() {
     return cell.computedValue !== undefined ? String(cell.computedValue) : cell.value;
   }, [activeCell, computedCells]);
 
+  const autocompleteMenu = showFormulaAutocomplete ? (
+    <div className="absolute left-0 top-full z-20 mt-1 max-h-128 min-w-[200px] overflow-auto rounded-md border border-border bg-card shadow-lg">
+      {formulaAutocomplete.suggestions.map((suggestion, index) => {
+        const isSelected = index === selectedSuggestionIndex;
+
+        return (
+          <button
+            key={suggestion.name}
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              applyFormulaSuggestion(suggestion.name);
+            }}
+            className={`flex w-full items-start justify-between gap-3 px-3 py-2 text-left ${isSelected ? 'bg-muted' : 'hover:bg-muted/70'
+              }`}
+          >
+            <span className="block text-sm font-medium text-foreground">
+              {suggestion.name}
+            </span>
+            <span className="pt-0.5 text-xs font-mono text-muted-foreground min-w-[100px]">
+              {suggestion.example}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
       {/* Toolbar */}
@@ -833,9 +970,12 @@ export function Sheet() {
             </svg>
           </span>
           <input
+            ref={formulaBarRef}
             type="text"
             value={isEditing ? editValue : activeCellDisplay}
+            onFocus={() => setEditorSurface('toolbar')}
             onChange={(e) => {
+              setEditorSurface('toolbar');
               if (isEditing) {
                 setEditValue(e.target.value);
               } else if (activeCell) {
@@ -844,6 +984,10 @@ export function Sheet() {
               }
             }}
             onKeyDown={(e) => {
+              if (handleSuggestionNavigation(e)) {
+                return;
+              }
+
               if (isEditing && e.key.startsWith('Arrow') && commitEditAndNavigate(e)) {
                 return;
               }
@@ -861,6 +1005,7 @@ export function Sheet() {
             className="w-full rounded border border-border bg-card py-1 pl-8 pr-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
             placeholder="Enter value or formula (e.g., =SUM(A1:A10))"
           />
+          {editorSurface === 'toolbar' && autocompleteMenu}
         </div>
         {activeCell && (
           <div className="text-xs text-muted-foreground">
@@ -929,30 +1074,40 @@ export function Sheet() {
 
         {/* Inline Editor */}
         {isEditing && (
-          <input
-            ref={inputRef}
-            type="text"
-            value={editValue}
-            onChange={(e) => setEditValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (commitEditAndNavigate(e)) {
-                e.stopPropagation();
-                return;
-              }
-
-              if (e.key === 'Escape') {
-                e.stopPropagation();
-                setIsEditing(false);
-                setEditValue('');
-                containerRef.current?.focus();
-              }
-            }}
-            onBlur={() => {
-              commitEdit();
-            }}
-            className="absolute border-2 border-primary bg-card px-1 text-sm outline-none"
+          <div
+            className="absolute"
             style={editInputStyle as React.CSSProperties}
-          />
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              value={editValue}
+              onFocus={() => setEditorSurface('inline')}
+              onChange={(e) => setEditValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (handleSuggestionNavigation(e)) {
+                  return;
+                }
+
+                if (commitEditAndNavigate(e)) {
+                  e.stopPropagation();
+                  return;
+                }
+
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setIsEditing(false);
+                  setEditValue('');
+                  containerRef.current?.focus();
+                }
+              }}
+              onBlur={() => {
+                commitEdit();
+              }}
+              className="h-full w-full border-2 border-primary bg-card px-1 text-sm outline-none"
+            />
+            {editorSurface === 'inline' && autocompleteMenu}
+          </div>
         )}
       </div>
 

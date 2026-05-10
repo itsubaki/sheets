@@ -1,5 +1,40 @@
 import { CellData, parseCellReference, getCellKey } from './sheet-types';
 
+export const FORMULA_FUNCTIONS = [
+  {
+    name: 'SUM',
+    description: 'Add all numbers in a range',
+    example: 'SUM(A1:A10)',
+    operation: 'sum',
+  },
+  {
+    name: 'AVERAGE',
+    description: 'Calculate the average of a range',
+    example: 'AVERAGE(A1:A10)',
+    operation: 'average',
+  },
+  {
+    name: 'MIN',
+    description: 'Return the smallest value in a range',
+    example: 'MIN(A1:A10)',
+    operation: 'min',
+  },
+  {
+    name: 'MAX',
+    description: 'Return the largest value in a range',
+    example: 'MAX(A1:A10)',
+    operation: 'max',
+  },
+  {
+    name: 'COUNT',
+    description: 'Count numeric values in a range',
+    example: 'COUNT(A1:A10)',
+    operation: 'count',
+  },
+] as const;
+
+type FormulaOperation = (typeof FORMULA_FUNCTIONS)[number]['operation'];
+
 export function evaluateFormula(
   formula: string,
   cells: Map<string, CellData>,
@@ -10,57 +45,42 @@ export function evaluateFormula(
   }
 
   const expression = formula.slice(1).trim();
-  
+
   try {
-    // Handle SUM function
-    const sumMatch = expression.match(/^SUM\(([A-Z]+\d+):([A-Z]+\d+)\)$/i);
-    if (sumMatch) {
-      return evaluateRange(sumMatch[1], sumMatch[2], cells, visited, 'sum');
-    }
-
-    // Handle AVERAGE function
-    const avgMatch = expression.match(/^AVERAGE\(([A-Z]+\d+):([A-Z]+\d+)\)$/i);
-    if (avgMatch) {
-      return evaluateRange(avgMatch[1], avgMatch[2], cells, visited, 'average');
-    }
-
-    // Handle MIN function
-    const minMatch = expression.match(/^MIN\(([A-Z]+\d+):([A-Z]+\d+)\)$/i);
-    if (minMatch) {
-      return evaluateRange(minMatch[1], minMatch[2], cells, visited, 'min');
-    }
-
-    // Handle MAX function
-    const maxMatch = expression.match(/^MAX\(([A-Z]+\d+):([A-Z]+\d+)\)$/i);
-    if (maxMatch) {
-      return evaluateRange(maxMatch[1], maxMatch[2], cells, visited, 'max');
-    }
-
-    // Handle COUNT function
-    const countMatch = expression.match(/^COUNT\(([A-Z]+\d+):([A-Z]+\d+)\)$/i);
-    if (countMatch) {
-      return evaluateRange(countMatch[1], countMatch[2], cells, visited, 'count');
+    for (const formulaFunction of FORMULA_FUNCTIONS) {
+      const match = expression.match(
+        new RegExp(`^${formulaFunction.name}\\(([A-Z]+\\d+):([A-Z]+\\d+)\\)$`, 'i')
+      );
+      if (match) {
+        return evaluateRange(
+          match[1],
+          match[2],
+          cells,
+          visited,
+          formulaFunction.operation
+        );
+      }
     }
 
     // Handle cell references and basic arithmetic
     const processed = expression.replace(/([A-Z]+\d+)/gi, (match) => {
       const pos = parseCellReference(match);
       if (!pos) return '0';
-      
+
       const key = getCellKey(pos.row, pos.col);
       if (visited.has(key)) {
         return '#CIRCULAR!';
       }
-      
+
       visited.add(key);
       const cell = cells.get(key);
       if (!cell) return '0';
-      
+
       if (cell.formula) {
         const result = evaluateFormula(cell.formula, cells, new Set(visited));
         return String(result);
       }
-      
+
       const num = parseFloat(cell.value);
       return isNaN(num) ? '0' : String(num);
     });
@@ -82,20 +102,20 @@ function evaluateRange(
   end: string,
   cells: Map<string, CellData>,
   visited: Set<string>,
-  operation: 'sum' | 'average' | 'min' | 'max' | 'count'
+  operation: FormulaOperation
 ): number | string {
   const startPos = parseCellReference(start);
   const endPos = parseCellReference(end);
-  
+
   if (!startPos || !endPos) return '#ERROR!';
 
   const values: number[] = [];
-  
+
   for (let row = Math.min(startPos.row, endPos.row); row <= Math.max(startPos.row, endPos.row); row++) {
     for (let col = Math.min(startPos.col, endPos.col); col <= Math.max(startPos.col, endPos.col); col++) {
       const key = getCellKey(row, col);
       const cell = cells.get(key);
-      
+
       if (cell) {
         let value: string | number;
         if (cell.formula) {
@@ -103,7 +123,7 @@ function evaluateRange(
         } else {
           value = cell.value;
         }
-        
+
         const num = typeof value === 'number' ? value : parseFloat(value);
         if (!isNaN(num)) {
           values.push(num);
@@ -129,7 +149,7 @@ function evaluateRange(
 function evaluateArithmetic(expression: string): number {
   // Only allow numbers, operators, parentheses, and spaces
   const sanitized = expression.replace(/[^0-9+\-*/().e\s]/gi, '');
-  
+
   // Use Function constructor for safe evaluation
   try {
     const fn = new Function(`return ${sanitized}`);
