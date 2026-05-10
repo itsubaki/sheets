@@ -955,9 +955,21 @@ export function Sheet() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
       {/* Toolbar */}
-      <div className="flex items-center gap-2 border-b border-border bg-secondary/50 px-3 py-2">
-        <div className="flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-sm font-mono font-medium min-w-[52px]">
-          {activeCell ? `${getColumnLabel(activeCell.col)}${activeCell.row + 1}` : ''}
+      <div className="flex items-center gap-1 border-b border-border bg-secondary/50 px-3 py-1">
+        <div className="flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-xs font-mono font-medium min-w-[92px]">
+          {(() => {
+            if (selection && (selection.start.row !== selection.end.row || selection.start.col !== selection.end.col)) {
+              const startRow = Math.min(selection.start.row, selection.end.row);
+              const endRow = Math.max(selection.start.row, selection.end.row);
+              const startCol = Math.min(selection.start.col, selection.end.col);
+              const endCol = Math.max(selection.start.col, selection.end.col);
+              return `${getColumnLabel(startCol)}${startRow + 1}:${getColumnLabel(endCol)}${endRow + 1}`;
+            } else if (activeCell) {
+              return `${getColumnLabel(activeCell.col)}${activeCell.row + 1}`;
+            } else {
+              return '';
+            }
+          })()}
         </div>
         <div className="h-4 w-px bg-border" />
         <div className="relative flex-1">
@@ -1009,7 +1021,7 @@ export function Sheet() {
                 containerRef.current?.focus();
               }
             }}
-            className="w-full rounded border border-border bg-card py-1 pl-8 pr-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            className="w-full rounded border border-border bg-card py-1 pl-8 pr-2 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
           {editorSurface === 'toolbar' && autocompleteMenu}
         </div>
@@ -1025,7 +1037,7 @@ export function Sheet() {
         <button
           type="button"
           onClick={handleExportCsv}
-          className="inline-flex h-8 flex-shrink-0 items-center gap-2 rounded border border-border bg-card px-3 text-sm font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
+          className="inline-flex flex-shrink-0 items-center gap-2 rounded border border-border bg-card px-3 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
           aria-label="Export CSV"
         >
           <Download className="h-4 w-4" aria-hidden="true" />
@@ -1142,16 +1154,6 @@ export function Sheet() {
           >
             Lines to add
           </button>
-        </div>
-        <div className="flex items-center gap-4">
-          {selection && (
-            <span className="pl-2">
-              {Math.abs(selection.end.row - selection.start.row) + 1} ×{' '}
-              {Math.abs(selection.end.col - selection.start.col) + 1} cells selected
-            </span>
-          )}
-          <span>Rows: {rowCount}</span>
-          <span>Columns: {DEFAULT_COLS}</span>
         </div>
       </div>
     </div>
