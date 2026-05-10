@@ -1143,16 +1143,6 @@ export function Sheet() {
             Lines to add
           </button>
         </div>
-        <div className="flex items-center gap-4">
-          {selection && (
-            <span className="pl-2">
-              {Math.abs(selection.end.row - selection.start.row) + 1} ×{' '}
-              {Math.abs(selection.end.col - selection.start.col) + 1} cells selected
-            </span>
-          )}
-          <span>Rows: {rowCount}</span>
-          <span>Columns: {DEFAULT_COLS}</span>
-        </div>
       </div>
     </div>
   );
