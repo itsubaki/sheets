@@ -164,8 +164,8 @@ export function Sheet() {
   const verticalScrollbarRef = useRef<HTMLDivElement>(null);
 
   const [cells, setCells] = useState<Map<string, CellData>>(new Map());
-  const [selection, setSelection] = useState<Selection | null>(null);
-  const [activeCell, setActiveCell] = useState<CellPosition | null>(null);
+  const [selection, setSelection] = useState<Selection | null>({ start: { row: 0, col: 0 }, end: { row: 0, col: 0 }, });
+  const [activeCell, setActiveCell] = useState<CellPosition | null>({ row: 0, col: 0 });
   const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState('');
