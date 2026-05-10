@@ -1010,7 +1010,6 @@ export function Sheet() {
               }
             }}
             className="w-full rounded border border-border bg-card py-1 pl-8 pr-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-            placeholder="Enter value or formula (e.g., =SUM(A1:A10))"
           />
           {editorSurface === 'toolbar' && autocompleteMenu}
         </div>
