@@ -930,15 +930,22 @@ export function Sheet() {
               e.preventDefault();
               applyFormulaSuggestion(suggestion.name);
             }}
-            className={`flex w-full items-start justify-between gap-3 px-3 py-2 text-left ${isSelected ? 'bg-muted' : 'hover:bg-muted/70'
+            className={`flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left ${isSelected ? 'bg-muted' : 'hover:bg-muted/70'
               }`}
           >
-            <span className="block text-sm font-medium text-foreground">
-              {suggestion.name}
-            </span>
-            <span className="pt-0.5 text-xs font-mono text-muted-foreground min-w-[100px]">
-              {suggestion.example}
-            </span>
+            <div className="w-full">
+              <div className="flex flex-row items-center">
+                <span className="text-sm font-medium text-foreground min-w-[90px]">
+                  {suggestion.name}
+                </span>
+                <span className="text-xs font-mono text-muted-foreground ml-2">
+                  {suggestion.example}
+                </span>
+              </div>
+              <div className="block text-xs text-muted-foreground mt-0.5 pl-0">
+                {suggestion.description}
+              </div>
+            </div>
           </button>
         );
       })}
