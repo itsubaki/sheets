@@ -955,7 +955,7 @@ export function Sheet() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-card">
       {/* Toolbar */}
-      <div className="flex items-center gap-2 border-b border-border bg-secondary/50 px-3 py-1">
+      <div className="flex items-center gap-1 border-b border-border bg-secondary/50 px-3 py-1">
         <div className="flex items-center gap-1 rounded border border-border bg-card px-2 py-1 text-xs font-mono font-medium min-w-[92px]">
           {(() => {
             if (selection && (selection.start.row !== selection.end.row || selection.start.col !== selection.end.col)) {
@@ -1037,7 +1037,7 @@ export function Sheet() {
         <button
           type="button"
           onClick={handleExportCsv}
-          className="inline-flex flex-shrink-0 items-center gap-2 rounded border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
+          className="inline-flex flex-shrink-0 items-center gap-2 rounded border border-border bg-card px-3 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
           aria-label="Export CSV"
         >
           <Download className="h-4 w-4" aria-hidden="true" />
