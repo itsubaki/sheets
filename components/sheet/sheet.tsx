@@ -946,7 +946,7 @@ export function Sheet() {
       </div>
 
       {/* Status Bar */}
-      <div className="flex items-center justify-between border-t border-border bg-secondary/50 px-3 py-1 text-xs text-muted-foreground">
+      <div className="sticky bottom-0 z-10 flex items-center justify-between border-t border-border bg-secondary/50 px-3 py-1 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
           <input
             type="number"
