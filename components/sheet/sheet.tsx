@@ -894,8 +894,8 @@ export function Sheet() {
       display: 'block',
       left: x,
       top: y - 2,
-      width: CELL_WIDTH,
-      height: CELL_HEIGHT,
+      width: CELL_WIDTH + 1,
+      height: CELL_HEIGHT + 1,
     };
   }, [activeCell, isEditing, scrollOffset]);
 
