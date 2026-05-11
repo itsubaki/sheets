@@ -274,6 +274,7 @@ export function Sheet() {
     visibleCols,
     hoveredCell,
     isEditing,
+    canvasSize,
   ]);
 
   const getCanvasPoint = useCallback((clientX: number, clientY: number) => {
