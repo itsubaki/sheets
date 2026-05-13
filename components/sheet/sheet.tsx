@@ -45,7 +45,7 @@ function getComputedCells(cells: Map<string, CellData>) {
   cells.forEach((cell, key) => {
     const newCell = { ...cell };
     if (cell.formula) {
-      newCell.computedValue = evaluateFormula(cell.formula, cells);
+      newCell.computedValue = evaluateFormula(cell.formula, cells, new Set([key]));
     } else {
       newCell.computedValue = cell.value;
     }
@@ -263,8 +263,25 @@ function getCellReference(position: CellPosition) {
   return `${getColumnLabel(position.col)}${position.row + 1}`;
 }
 
-function getSelectionReference(selection: Selection) {
+function getSelectionReference(selection: Selection, rowCount: number) {
   const { startRow, endRow, startCol, endCol } = getSelectionBounds(selection);
+
+  if (startRow === 0 && endRow === rowCount - 1) {
+    const startColumn = getColumnLabel(startCol);
+    const endColumn = getColumnLabel(endCol);
+    return startColumn === endColumn
+      ? `${startColumn}:${startColumn}`
+      : `${startColumn}:${endColumn}`;
+  }
+
+  if (startCol === 0 && endCol === DEFAULT_COLS - 1) {
+    const startRowReference = String(startRow + 1);
+    const endRowReference = String(endRow + 1);
+    return startRowReference === endRowReference
+      ? `${startRowReference}:${startRowReference}`
+      : `${startRowReference}:${endRowReference}`;
+  }
+
   const startReference = getCellReference({ row: startRow, col: startCol });
   const endReference = getCellReference({ row: endRow, col: endCol });
 
@@ -619,7 +636,7 @@ export function Sheet() {
 
       if (!range) return false;
 
-      const reference = getSelectionReference(nextSelection);
+      const reference = getSelectionReference(nextSelection, rowCount);
       const nextValue =
         editValue.slice(0, range.start) +
         reference +
@@ -639,6 +656,7 @@ export function Sheet() {
       focusActiveEditor,
       formulaReferenceRange,
       getActiveEditor,
+      rowCount,
     ]
   );
 
@@ -759,6 +777,36 @@ export function Sheet() {
         ? getCurrentFormulaArgumentRange()
         : null;
       const pos = getCellFromMouse(e.clientX, e.clientY);
+      const header = getHeaderFromMouse(e.clientX, e.clientY);
+
+      if (formulaArgumentRange && header) {
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (header.type === 'column') {
+          const nextSelection = {
+            start: { row: 0, col: header.col },
+            end: { row: rowCount - 1, col: header.col },
+          };
+
+          setSelectionMode('column');
+          setIsSelecting(true);
+          setHoveredCell(null);
+          applyFormulaReferenceSelection(nextSelection, formulaArgumentRange);
+        } else if (header.type === 'row') {
+          const nextSelection = {
+            start: { row: header.row, col: 0 },
+            end: { row: header.row, col: DEFAULT_COLS - 1 },
+          };
+
+          setSelectionMode('row');
+          setIsSelecting(true);
+          setHoveredCell(null);
+          applyFormulaReferenceSelection(nextSelection, formulaArgumentRange);
+        }
+
+        return;
+      }
 
       if (formulaArgumentRange && pos) {
         e.preventDefault();
@@ -773,7 +821,6 @@ export function Sheet() {
 
       containerRef.current?.focus();
 
-      const header = getHeaderFromMouse(e.clientX, e.clientY);
       if (header) {
         if (isEditing) {
           commitEdit();
@@ -836,6 +883,40 @@ export function Sheet() {
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
       const pos = getCellFromMouse(e.clientX, e.clientY);
+
+      if (isEditing && formulaSelection && selectionMode === 'column') {
+        const col = getColumnFromMouse(e.clientX);
+        setHoveredCell(null);
+
+        if (isSelecting && col !== null) {
+          applyFormulaReferenceSelection(
+            {
+              start: formulaSelection.start,
+              end: { row: rowCount - 1, col },
+            },
+            formulaReferenceRange
+          );
+        }
+
+        return;
+      }
+
+      if (isEditing && formulaSelection && selectionMode === 'row') {
+        const row = getRowFromMouse(e.clientY);
+        setHoveredCell(null);
+
+        if (isSelecting && row !== null) {
+          applyFormulaReferenceSelection(
+            {
+              start: formulaSelection.start,
+              end: { row, col: DEFAULT_COLS - 1 },
+            },
+            formulaReferenceRange
+          );
+        }
+
+        return;
+      }
 
       if (isEditing && formulaSelection && selectionMode === 'cell') {
         setHoveredCell(pos);
