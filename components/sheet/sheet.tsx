@@ -259,6 +259,33 @@ function getFormulaArgumentEditRange(
   return { start: replacementStart, end: replacementEnd };
 }
 
+function completeFormulaFunctionParens(value: string) {
+  if (!value.startsWith('=')) return value;
+
+  const openFunctionParens: boolean[] = [];
+
+  for (let index = 0; index < value.length; index++) {
+    const character = value[index];
+
+    if (character === '(') {
+      const functionMatch = value.slice(0, index).match(/([A-Za-z]+)\s*$/);
+      const functionName = functionMatch?.[1]?.toUpperCase();
+      openFunctionParens.push(
+        FORMULA_FUNCTIONS.some(
+          (formulaFunction) => formulaFunction.name === functionName
+        )
+      );
+    } else if (character === ')' && openFunctionParens.length > 0) {
+      openFunctionParens.pop();
+    }
+  }
+
+  const missingFunctionParens = openFunctionParens.filter(Boolean).length;
+  return missingFunctionParens > 0
+    ? `${value}${')'.repeat(missingFunctionParens)}`
+    : value;
+}
+
 export function Sheet() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -401,20 +428,21 @@ export function Sheet() {
     if (!activeCell) return;
 
     const key = getCellKey(activeCell.row, activeCell.col);
+    const committedValue = completeFormulaFunctionParens(editValue);
 
-    if (editValue.trim() === '') {
+    if (committedValue.trim() === '') {
       setCells((prev) => {
         const next = new Map(prev);
         next.delete(key);
         return next;
       });
     } else {
-      const isFormula = editValue.startsWith('=');
+      const isFormula = committedValue.startsWith('=');
       setCells((prev) => {
         const next = new Map(prev);
         next.set(key, {
-          value: isFormula ? '' : editValue,
-          formula: isFormula ? editValue : undefined,
+          value: isFormula ? '' : committedValue,
+          formula: isFormula ? committedValue : undefined,
         });
         return next;
       });
