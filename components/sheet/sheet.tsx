@@ -90,7 +90,14 @@ function buildClipboardText(selection: Selection, cells: Map<string, CellData>) 
   return rows.join('\r\n');
 }
 
+function getClipboardDelimiter(text: string) {
+  if (text.includes('\t')) return '\t';
+  if (text.includes(',')) return ',';
+  return '\t';
+}
+
 function parseClipboardText(text: string) {
+  const delimiter = getClipboardDelimiter(text);
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -118,7 +125,7 @@ function parseClipboardText(text: string) {
       continue;
     }
 
-    if (character === '\t') {
+    if (character === delimiter) {
       row.push(field);
       field = '';
       continue;
