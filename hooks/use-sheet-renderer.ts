@@ -22,6 +22,7 @@ interface RendererOptions {
   visibleCols: number;
   hoveredCell: CellPosition | null;
   isEditing: boolean;
+  formulaSelection: Selection | null;
 }
 
 export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
@@ -37,7 +38,7 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
       const dpr = window.devicePixelRatio || 1;
       dprRef.current = dpr;
 
-      const { cells, selection, activeCell, scrollOffset, rowCount, visibleRows, visibleCols, hoveredCell, isEditing } =
+      const { cells, selection, activeCell, scrollOffset, rowCount, visibleRows, visibleCols, hoveredCell, isEditing, formulaSelection } =
         options;
 
       const width = canvas.width / dpr;
@@ -63,6 +64,14 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
           endCol: Math.max(selection.start.col, selection.end.col),
         }
         : null;
+      const formulaSelectionBounds = formulaSelection
+        ? {
+          startRow: Math.min(formulaSelection.start.row, formulaSelection.end.row),
+          endRow: Math.max(formulaSelection.start.row, formulaSelection.end.row),
+          startCol: Math.min(formulaSelection.start.col, formulaSelection.end.col),
+          endCol: Math.max(formulaSelection.start.col, formulaSelection.end.col),
+        }
+        : null;
       const selectionCoversAllRows =
         selectionBounds?.startRow === 0 && selectionBounds.endRow === rowCount - 1;
       const selectionCoversAllCols =
@@ -86,12 +95,20 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
             row <= selectionBounds.endRow &&
             col >= selectionBounds.startCol &&
             col <= selectionBounds.endCol;
+          const isFormulaSelected =
+            formulaSelectionBounds &&
+            row >= formulaSelectionBounds.startRow &&
+            row <= formulaSelectionBounds.endRow &&
+            col >= formulaSelectionBounds.startCol &&
+            col <= formulaSelectionBounds.endCol;
 
           const isActive = activeCell && activeCell.row === row && activeCell.col === col;
           const isHovered = hoveredCell && hoveredCell.row === row && hoveredCell.col === col;
 
           if (isActive) {
             ctx.fillStyle = '#ffffff';
+          } else if (isFormulaSelected) {
+            ctx.fillStyle = 'rgba(249, 115, 22, 0.12)';
           } else if (isSelected) {
             ctx.fillStyle = 'rgba(26, 115, 232, 0.1)';
           } else if (isHovered) {
@@ -142,6 +159,17 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
         const h = (selectionBounds.endRow - selectionBounds.startRow + 1) * CELL_HEIGHT;
 
         ctx.strokeStyle = '#1a73e8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, y + 1, w - 1, h - 1);
+      }
+
+      if (formulaSelectionBounds) {
+        const x = HEADER_WIDTH + offsetX + (formulaSelectionBounds.startCol - startCol) * CELL_WIDTH;
+        const y = HEADER_HEIGHT + offsetY + (formulaSelectionBounds.startRow - startRow) * CELL_HEIGHT;
+        const w = (formulaSelectionBounds.endCol - formulaSelectionBounds.startCol + 1) * CELL_WIDTH;
+        const h = (formulaSelectionBounds.endRow - formulaSelectionBounds.startRow + 1) * CELL_HEIGHT;
+
+        ctx.strokeStyle = '#f97316';
         ctx.lineWidth = 2;
         ctx.strokeRect(x + 1, y + 1, w - 1, h - 1);
       }

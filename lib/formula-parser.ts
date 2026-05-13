@@ -49,12 +49,15 @@ export function evaluateFormula(
   try {
     for (const formulaFunction of FORMULA_FUNCTIONS) {
       const match = expression.match(
-        new RegExp(`^${formulaFunction.name}\\(([A-Z]+\\d+):([A-Z]+\\d+)\\)$`, 'i')
+        new RegExp(
+          `^${formulaFunction.name}\\(\\s*([A-Z]+\\d+)\\s*(?::\\s*([A-Z]+\\d+)\\s*)?\\)$`,
+          'i'
+        )
       );
       if (match) {
         return evaluateRange(
           match[1],
-          match[2],
+          match[2] ?? match[1],
           cells,
           visited,
           formulaFunction.operation
