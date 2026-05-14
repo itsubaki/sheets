@@ -22,13 +22,15 @@ import {
   getColumnLabel,
   getSelectionBounds,
 } from '@/lib/sheet-types';
-import { evaluateFormula, FORMULA_FUNCTIONS } from '@/lib/formula-parser';
+import { FORMULA_FUNCTIONS } from '@/lib/formula-parser';
 import {
   applyClipboardPaste,
   buildClipboardText,
   createClipboardPastePlan,
   parseClipboardText,
 } from '@/lib/clipboard';
+import { buildCsv, getExportCells } from '@/lib/csv';
+import { getComputedCells } from '@/lib/sheet-cells';
 import { useSheetRenderer } from '@/hooks/use-sheet-renderer';
 
 const VERTICAL_SCROLLBAR_WIDTH = 16;
@@ -45,95 +47,6 @@ type FormulaReferenceRange = { start: number; end: number };
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
-}
-
-function getComputedCells(cells: Map<string, CellData>) {
-  const computed = new Map<string, CellData>();
-  cells.forEach((cell, key) => {
-    const newCell = { ...cell };
-    if (cell.formula) {
-      newCell.computedValue = evaluateFormula(cell.formula, cells, new Set([key]));
-    } else {
-      newCell.computedValue = cell.value;
-    }
-    computed.set(key, newCell);
-  });
-  return computed;
-}
-
-function escapeCsvValue(value: string | number | undefined) {
-  const text = value === undefined ? '' : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-function getExportCells(
-  cells: Map<string, CellData>,
-  activeCell: CellPosition | null,
-  isEditing: boolean,
-  editValue: string
-) {
-  const exportCells = new Map(cells);
-  if (!activeCell || !isEditing) return exportCells;
-
-  const key = getCellKey(activeCell.row, activeCell.col);
-  if (editValue.trim() === '') {
-    exportCells.delete(key);
-    return exportCells;
-  }
-
-  const isFormula = editValue.startsWith('=');
-  exportCells.set(key, {
-    value: isFormula ? '' : editValue,
-    formula: isFormula ? editValue : undefined,
-  });
-  return exportCells;
-}
-
-function buildCsv(cells: Map<string, CellData>, rowCount: number) {
-  const computedCells = getComputedCells(cells);
-  let maxRow = -1;
-  let maxCol = -1;
-
-  computedCells.forEach((cell, key) => {
-    const [rowText, colText] = key.split(':');
-    const row = Number.parseInt(rowText, 10);
-    const col = Number.parseInt(colText, 10);
-    const value =
-      cell.computedValue !== undefined ? String(cell.computedValue) : cell.value;
-
-    if (
-      !Number.isFinite(row) ||
-      !Number.isFinite(col) ||
-      row < 0 ||
-      row >= rowCount ||
-      col < 0 ||
-      col >= DEFAULT_COLS ||
-      value === ''
-    ) {
-      return;
-    }
-
-    maxRow = Math.max(maxRow, row);
-    maxCol = Math.max(maxCol, col);
-  });
-
-  if (maxRow < 0 || maxCol < 0) return '';
-
-  const rows: string[] = [];
-  for (let row = 0; row <= maxRow; row++) {
-    const values: string[] = [];
-    for (let col = 0; col <= maxCol; col++) {
-      const cell = computedCells.get(getCellKey(row, col));
-      values.push(
-        escapeCsvValue(
-          cell?.computedValue !== undefined ? cell.computedValue : cell?.value
-        )
-      );
-    }
-    rows.push(values.join(','));
-  }
-
-  return rows.join('\r\n');
 }
 
 function getNavigationTarget(
@@ -329,8 +242,7 @@ export function Sheet() {
   const [editorSurface, setEditorSurface] = useState<EditorSurface>('inline');
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(0);
   const [formulaSelection, setFormulaSelection] = useState<Selection | null>(null);
-  const [formulaReferenceRange, setFormulaReferenceRange] =
-    useState<FormulaReferenceRange | null>(null);
+  const [formulaReferenceRange, setFormulaReferenceRange] = useState<FormulaReferenceRange | null>(null);
 
   const { render } = useSheetRenderer(canvasRef.current);
 
