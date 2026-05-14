@@ -1,4 +1,10 @@
-import { CellData, CellPosition, parseCellReference, getCellKey } from './sheet-types';
+import {
+  CellData,
+  CellPosition,
+  DEFAULT_COLS,
+  parseCellReference,
+  getCellKey,
+} from './sheet-types';
 
 export const FORMULA_FUNCTIONS = [
   {
@@ -31,13 +37,28 @@ export const FORMULA_FUNCTIONS = [
     example: 'COUNT(A1:A10)',
     operation: 'count',
   },
+  {
+    name: 'VLOOKUP',
+    description: 'Search the first column of a range and return a matching value',
+    example: 'VLOOKUP(A1,B:D,2,FALSE)',
+    operation: 'vlookup',
+  },
 ] as const;
 
-type FormulaOperation = (typeof FORMULA_FUNCTIONS)[number]['operation'];
+type FormulaOperation = Exclude<
+  (typeof FORMULA_FUNCTIONS)[number]['operation'],
+  'vlookup'
+>;
 type FormulaReference =
   | { type: 'cellRange'; start: CellPosition; end: CellPosition }
   | { type: 'columnRange'; startCol: number; endCol: number }
   | { type: 'rowRange'; startRow: number; endRow: number };
+type FormulaReferenceBounds = {
+  startRow: number;
+  endRow: number;
+  startCol: number;
+  endCol: number;
+};
 
 function parseColumnReference(ref: string): number | null {
   if (!/^[A-Z]+$/i.test(ref)) return null;
@@ -91,6 +112,93 @@ function parseFormulaReference(ref: string): FormulaReference | null {
   return null;
 }
 
+function splitFormulaArguments(args: string): string[] {
+  const values: string[] = [];
+  let current = '';
+  let depth = 0;
+  let inQuotes = false;
+
+  for (let index = 0; index < args.length; index++) {
+    const character = args[index];
+
+    if (character === '"') {
+      current += character;
+
+      if (inQuotes && args[index + 1] === '"') {
+        current += args[index + 1];
+        index += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+
+      continue;
+    }
+
+    if (!inQuotes) {
+      if (character === '(') depth += 1;
+      if (character === ')') depth -= 1;
+
+      if (character === ',' && depth === 0) {
+        values.push(current.trim());
+        current = '';
+        continue;
+      }
+    }
+
+    current += character;
+  }
+
+  values.push(current.trim());
+  return values;
+}
+
+function parseLookupBoolean(value: string | undefined) {
+  if (value === undefined || value === '') return false;
+
+  const normalized = value.trim().toUpperCase();
+  return normalized === 'TRUE' || normalized === '1';
+}
+
+function getReferenceBounds(
+  reference: FormulaReference,
+  cells: Map<string, CellData>
+): FormulaReferenceBounds | null {
+  if (reference.type === 'cellRange') {
+    return {
+      startRow: Math.min(reference.start.row, reference.end.row),
+      endRow: Math.max(reference.start.row, reference.end.row),
+      startCol: Math.min(reference.start.col, reference.end.col),
+      endCol: Math.max(reference.start.col, reference.end.col),
+    };
+  }
+
+  if (reference.type === 'rowRange') {
+    return {
+      startRow: Math.min(reference.startRow, reference.endRow),
+      endRow: Math.max(reference.startRow, reference.endRow),
+      startCol: 0,
+      endCol: DEFAULT_COLS - 1,
+    };
+  }
+
+  const startCol = Math.min(reference.startCol, reference.endCol);
+  const endCol = Math.max(reference.startCol, reference.endCol);
+  let startRow = Number.POSITIVE_INFINITY;
+  let endRow = -1;
+
+  for (const [key] of cells) {
+    const position = parseCellKey(key);
+    if (!position || position.col < startCol || position.col > endCol) continue;
+
+    startRow = Math.min(startRow, position.row);
+    endRow = Math.max(endRow, position.row);
+  }
+
+  return endRow >= 0
+    ? { startRow, endRow, startCol, endCol }
+    : null;
+}
+
 export function evaluateFormula(
   formula: string,
   cells: Map<string, CellData>,
@@ -103,7 +211,14 @@ export function evaluateFormula(
   const expression = formula.slice(1).trim();
 
   try {
+    const vlookupMatch = expression.match(/^VLOOKUP\((.*)\)$/i);
+    if (vlookupMatch) {
+      return evaluateVLookup(vlookupMatch[1], cells, visited);
+    }
+
     for (const formulaFunction of FORMULA_FUNCTIONS) {
+      if (formulaFunction.operation === 'vlookup') continue;
+
       const match = expression.match(
         new RegExp(`^${formulaFunction.name}\\((.*)\\)$`, 'i')
       );
@@ -138,6 +253,112 @@ export function evaluateFormula(
   } catch {
     return '#ERROR!';
   }
+}
+
+function evaluateLookupArgument(
+  value: string,
+  cells: Map<string, CellData>,
+  visited: Set<string>
+) {
+  const trimmed = value.trim();
+
+  if (/^".*"$/.test(trimmed)) {
+    return trimmed.slice(1, -1).replace(/""/g, '"');
+  }
+
+  const position = parseCellReference(trimmed);
+  if (position) {
+    return evaluateCellValue(getCellKey(position.row, position.col), cells, visited);
+  }
+
+  const numericValue = Number(trimmed);
+  if (trimmed !== '' && Number.isFinite(numericValue)) {
+    return numericValue;
+  }
+
+  return trimmed;
+}
+
+function normalizeLookupValue(value: string | number) {
+  const numericValue =
+    typeof value === 'number' ? value : Number(String(value).trim());
+
+  if (String(value).trim() !== '' && Number.isFinite(numericValue)) {
+    return { type: 'number' as const, value: numericValue };
+  }
+
+  return { type: 'text' as const, value: String(value).toLowerCase() };
+}
+
+function compareLookupValues(left: string | number, right: string | number) {
+  const normalizedLeft = normalizeLookupValue(left);
+  const normalizedRight = normalizeLookupValue(right);
+
+  if (normalizedLeft.type === 'number' && normalizedRight.type === 'number') {
+    return normalizedLeft.value - normalizedRight.value;
+  }
+
+  return String(left)
+    .toLowerCase()
+    .localeCompare(String(right).toLowerCase());
+}
+
+function lookupValuesEqual(left: string | number, right: string | number) {
+  return compareLookupValues(left, right) === 0;
+}
+
+function evaluateVLookup(
+  args: string,
+  cells: Map<string, CellData>,
+  visited: Set<string>
+): string | number {
+  const [lookupArg, tableArg, columnIndexArg, rangeLookupArg] =
+    splitFormulaArguments(args);
+
+  if (!lookupArg || !tableArg || !columnIndexArg) return '#ERROR!';
+
+  const lookupValue = evaluateLookupArgument(lookupArg, cells, visited);
+  if (lookupValue === '#CIRCULAR!') return lookupValue;
+
+  const reference = parseFormulaReference(tableArg);
+  if (!reference) return '#ERROR!';
+
+  const bounds = getReferenceBounds(reference, cells);
+  if (!bounds) return '#N/A';
+
+  const columnIndex = Number.parseInt(columnIndexArg, 10);
+  const targetCol = bounds.startCol + columnIndex - 1;
+  if (
+    !Number.isFinite(columnIndex) ||
+    columnIndex < 1 ||
+    targetCol > bounds.endCol
+  ) {
+    return '#REF!';
+  }
+
+  const approximate = parseLookupBoolean(rangeLookupArg);
+  let bestRow: number | null = null;
+
+  for (let row = bounds.startRow; row <= bounds.endRow; row++) {
+    const candidate = evaluateCellValue(
+      getCellKey(row, bounds.startCol),
+      cells,
+      visited
+    );
+    if (candidate === '#CIRCULAR!') return candidate;
+
+    if (lookupValuesEqual(candidate, lookupValue)) {
+      return evaluateCellValue(getCellKey(row, targetCol), cells, visited);
+    }
+
+    if (approximate && compareLookupValues(candidate, lookupValue) <= 0) {
+      bestRow = row;
+    }
+  }
+
+  return bestRow !== null
+    ? evaluateCellValue(getCellKey(bestRow, targetCol), cells, visited)
+    : '#N/A';
 }
 
 function evaluateCellValue(
