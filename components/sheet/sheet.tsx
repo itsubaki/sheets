@@ -20,8 +20,15 @@ import {
   DEFAULT_COLS,
   getCellKey,
   getColumnLabel,
+  getSelectionBounds,
 } from '@/lib/sheet-types';
 import { evaluateFormula, FORMULA_FUNCTIONS } from '@/lib/formula-parser';
+import {
+  applyClipboardPaste,
+  buildClipboardText,
+  createClipboardPastePlan,
+  parseClipboardText,
+} from '@/lib/clipboard';
 import { useSheetRenderer } from '@/hooks/use-sheet-renderer';
 
 const VERTICAL_SCROLLBAR_WIDTH = 16;
@@ -57,108 +64,6 @@ function getComputedCells(cells: Map<string, CellData>) {
 function escapeCsvValue(value: string | number | undefined) {
   const text = value === undefined ? '' : String(value);
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-function getSelectionBounds(selection: Selection) {
-  return {
-    startRow: Math.min(selection.start.row, selection.end.row),
-    endRow: Math.max(selection.start.row, selection.end.row),
-    startCol: Math.min(selection.start.col, selection.end.col),
-    endCol: Math.max(selection.start.col, selection.end.col),
-  };
-}
-
-function formatClipboardCell(value: string) {
-  return /["\t\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
-}
-
-function buildClipboardText(selection: Selection, cells: Map<string, CellData>) {
-  const bounds = getSelectionBounds(selection);
-  const rows: string[] = [];
-
-  for (let row = bounds.startRow; row <= bounds.endRow; row++) {
-    const values: string[] = [];
-
-    for (let col = bounds.startCol; col <= bounds.endCol; col++) {
-      const cell = cells.get(getCellKey(row, col));
-      values.push(formatClipboardCell(cell?.formula ?? cell?.value ?? ''));
-    }
-
-    rows.push(values.join('\t'));
-  }
-
-  return rows.join('\r\n');
-}
-
-function getClipboardDelimiter(text: string) {
-  if (text.includes('\t')) return '\t';
-  if (text.includes(',')) return ',';
-  return '\t';
-}
-
-function parseClipboardText(text: string) {
-  const delimiter = getClipboardDelimiter(text);
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let field = '';
-  let inQuotes = false;
-
-  for (let index = 0; index < text.length; index++) {
-    const character = text[index];
-
-    if (inQuotes) {
-      if (character === '"') {
-        if (text[index + 1] === '"') {
-          field += '"';
-          index += 1;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        field += character;
-      }
-      continue;
-    }
-
-    if (character === '"' && field === '') {
-      inQuotes = true;
-      continue;
-    }
-
-    if (character === delimiter) {
-      row.push(field);
-      field = '';
-      continue;
-    }
-
-    if (character === '\n' || character === '\r') {
-      row.push(field);
-      rows.push(row);
-      row = [];
-      field = '';
-
-      if (character === '\r' && text[index + 1] === '\n') {
-        index += 1;
-      }
-      continue;
-    }
-
-    field += character;
-  }
-
-  row.push(field);
-  rows.push(row);
-
-  if (
-    rows.length > 1 &&
-    rows[rows.length - 1].length === 1 &&
-    rows[rows.length - 1][0] === '' &&
-    /[\r\n]$/.test(text)
-  ) {
-    rows.pop();
-  }
-
-  return rows;
 }
 
 function getExportCells(
@@ -1232,13 +1137,13 @@ export function Sheet() {
 
       switch (e.key) {
         case 'Enter': {
-            e.preventDefault();
-            setIsEditing(true);
-            setEditorSurface('inline');
-            resetFormulaReferenceSelection();
-            const key = getCellKey(row, col);
-            const cell = cells.get(key);
-            setEditValue(cell?.formula || cell?.value || '');
+          e.preventDefault();
+          setIsEditing(true);
+          setEditorSurface('inline');
+          resetFormulaReferenceSelection();
+          const key = getCellKey(row, col);
+          const cell = cells.get(key);
+          setEditValue(cell?.formula || cell?.value || '');
           return;
         }
         case 'Delete':
@@ -1309,82 +1214,28 @@ export function Sheet() {
       if (clipboardText === '') return;
 
       const pastedRows = parseClipboardText(clipboardText);
-      const clipboardRowCount = pastedRows.length;
-      const clipboardColCount = pastedRows.reduce(
-        (max, row) => Math.max(max, row.length),
-        0
-      );
+      const pastePlan = createClipboardPastePlan({
+        activeCell,
+        selection,
+        pastedRows,
+        rowCount,
+      });
 
-      if (clipboardRowCount === 0 || clipboardColCount === 0) return;
+      if (!pastePlan) return;
 
       e.preventDefault();
       resetFormulaReferenceSelection();
 
-      const selectionBounds = selection ? getSelectionBounds(selection) : null;
-      const selectedRowCount = selectionBounds
-        ? selectionBounds.endRow - selectionBounds.startRow + 1
-        : 1;
-      const selectedColCount = selectionBounds
-        ? selectionBounds.endCol - selectionBounds.startCol + 1
-        : 1;
-      const hasMultiCellSelection = selectedRowCount > 1 || selectedColCount > 1;
-      const pasteStart =
-        selectionBounds && hasMultiCellSelection
-          ? { row: selectionBounds.startRow, col: selectionBounds.startCol }
-          : activeCell;
-      const shouldFillSelection =
-        hasMultiCellSelection &&
-        selectedRowCount >= clipboardRowCount &&
-        selectedColCount >= clipboardColCount &&
-        selectedRowCount % clipboardRowCount === 0 &&
-        selectedColCount % clipboardColCount === 0;
-      const targetRowCount = shouldFillSelection
-        ? selectedRowCount
-        : clipboardRowCount;
-      const targetColCount = shouldFillSelection
-        ? selectedColCount
-        : clipboardColCount;
-      const nextRowCount = Math.max(rowCount, pasteStart.row + targetRowCount);
-      const pastedEnd = {
-        row: Math.min(nextRowCount - 1, pasteStart.row + targetRowCount - 1),
-        col: Math.min(DEFAULT_COLS - 1, pasteStart.col + targetColCount - 1),
-      };
-
-      if (nextRowCount !== rowCount) {
-        setRowCount(nextRowCount);
+      if (pastePlan.nextRowCount !== rowCount) {
+        setRowCount(pastePlan.nextRowCount);
       }
 
       setCells((prev) => {
-        const next = new Map(prev);
-
-        for (let row = 0; row < targetRowCount; row++) {
-          const targetRow = pasteStart.row + row;
-
-          for (let col = 0; col < targetColCount; col++) {
-            const targetCol = pasteStart.col + col;
-            if (targetCol >= DEFAULT_COLS) continue;
-
-            const value =
-              pastedRows[row % clipboardRowCount][col % clipboardColCount] ?? '';
-            const key = getCellKey(targetRow, targetCol);
-
-            if (value === '') {
-              next.delete(key);
-            } else {
-              const isFormula = value.startsWith('=');
-              next.set(key, {
-                value: isFormula ? '' : value,
-                formula: isFormula ? value : undefined,
-              });
-            }
-          }
-        }
-
-        return next;
+        return applyClipboardPaste(prev, pastedRows, pastePlan);
       });
 
-      setActiveCell(pasteStart);
-      setSelection({ start: pasteStart, end: pastedEnd });
+      setActiveCell(pastePlan.pasteStart);
+      setSelection({ start: pastePlan.pasteStart, end: pastePlan.pastedEnd });
       containerRef.current?.focus();
     },
     [
@@ -1750,7 +1601,7 @@ export function Sheet() {
                 handleAddRows();
               }
             }}
-            aria-label="Lines to add"
+            aria-label="Add Lines"
             className="no-spinner h-6 w-14 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
 
@@ -1759,7 +1610,7 @@ export function Sheet() {
             onClick={handleAddRows}
             className="rounded border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary text-left"
           >
-            Lines to add
+            Add Lines
           </button>
         </div>
       </div>

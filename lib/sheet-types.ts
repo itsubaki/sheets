@@ -14,6 +14,13 @@ export interface Selection {
   end: CellPosition;
 }
 
+export interface SelectionBounds {
+  startRow: number;
+  endRow: number;
+  startCol: number;
+  endCol: number;
+}
+
 export interface SheetState {
   cells: Map<string, CellData>;
   selection: Selection | null;
@@ -30,6 +37,15 @@ export const DEFAULT_COLS = 26;
 
 export function getCellKey(row: number, col: number): string {
   return `${row}:${col}`;
+}
+
+export function getSelectionBounds(selection: Selection): SelectionBounds {
+  return {
+    startRow: Math.min(selection.start.row, selection.end.row),
+    endRow: Math.max(selection.start.row, selection.end.row),
+    startCol: Math.min(selection.start.col, selection.end.col),
+    endCol: Math.max(selection.start.col, selection.end.col),
+  };
 }
 
 export function getColumnLabel(col: number): string {
