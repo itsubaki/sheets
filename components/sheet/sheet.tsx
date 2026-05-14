@@ -1502,6 +1502,14 @@ export function Sheet() {
       {/* Status Bar */}
       <div className="sticky bottom-0 z-10 flex items-center justify-between border-t border-border bg-secondary/50 px-3 py-1 text-xs text-muted-foreground">
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleAddRows}
+            className="rounded border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary text-left"
+          >
+            Add
+          </button>
+
           <input
             type="number"
             min="1"
@@ -1517,13 +1525,7 @@ export function Sheet() {
             className="no-spinner h-6 w-14 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
           />
 
-          <button
-            type="button"
-            onClick={handleAddRows}
-            className="rounded border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary text-left"
-          >
-            Add Lines
-          </button>
+          <span>more rows at bottom</span>
         </div>
       </div>
     </div>
