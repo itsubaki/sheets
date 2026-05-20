@@ -35,6 +35,7 @@ import { getComputedCells } from '@/lib/sheet-cells';
 import { useSheetRenderer } from '@/hooks/use-sheet-renderer';
 
 const VERTICAL_SCROLLBAR_WIDTH = 16;
+const UNDO_HISTORY_LIMIT = 100;
 
 type HeaderTarget =
   | { type: 'column'; col: number }
@@ -46,6 +47,12 @@ type EditorSurface = 'toolbar' | 'inline';
 type FormulaFunction = (typeof FORMULA_FUNCTIONS)[number];
 type FormulaReferenceRange = { start: number; end: number };
 type CutClipboardState = { selection: Selection; text: string };
+type SheetHistorySnapshot = {
+  cells: Map<string, CellData>;
+  rowCount: number;
+  selection: Selection | null;
+  activeCell: CellPosition | null;
+};
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -88,6 +95,64 @@ function cloneSelection(selection: Selection): Selection {
     start: { ...selection.start },
     end: { ...selection.end },
   };
+}
+
+function cloneCells(cells: Map<string, CellData>) {
+  const next = new Map<string, CellData>();
+
+  cells.forEach((cell, key) => {
+    next.set(key, { ...cell });
+  });
+
+  return next;
+}
+
+function cloneSheetSnapshot(snapshot: SheetHistorySnapshot): SheetHistorySnapshot {
+  return {
+    cells: cloneCells(snapshot.cells),
+    rowCount: snapshot.rowCount,
+    selection: snapshot.selection ? cloneSelection(snapshot.selection) : null,
+    activeCell: snapshot.activeCell ? { ...snapshot.activeCell } : null,
+  };
+}
+
+function areCellDataEqual(left: CellData | undefined, right: CellData | undefined) {
+  if (!left || !right) return left === right;
+
+  return left.value === right.value && left.formula === right.formula;
+}
+
+function areCellMapsEqual(
+  left: Map<string, CellData>,
+  right: Map<string, CellData>
+) {
+  if (left.size !== right.size) return false;
+
+  for (const [key, leftCell] of left) {
+    if (!areCellDataEqual(leftCell, right.get(key))) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function hasSheetContentChanged(
+  previous: SheetHistorySnapshot,
+  next: SheetHistorySnapshot
+) {
+  return (
+    previous.rowCount !== next.rowCount ||
+    !areCellMapsEqual(previous.cells, next.cells)
+  );
+}
+
+function isUndoShortcut(e: React.KeyboardEvent) {
+  return (
+    (e.metaKey || e.ctrlKey) &&
+    !e.shiftKey &&
+    e.key.toLowerCase() === 'z'
+  );
 }
 
 function getSelectionReference(selection: Selection, rowCount: number) {
@@ -253,6 +318,13 @@ export function Sheet() {
   const [formulaSelection, setFormulaSelection] = useState<Selection | null>(null);
   const [formulaReferenceRange, setFormulaReferenceRange] = useState<FormulaReferenceRange | null>(null);
   const [cutClipboard, setCutClipboard] = useState<CutClipboardState | null>(null);
+  const undoStackRef = useRef<SheetHistorySnapshot[]>([]);
+  const sheetStateRef = useRef<SheetHistorySnapshot>({
+    cells: new Map(),
+    rowCount: DEFAULT_ROWS,
+    selection: { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
+    activeCell: { row: 0, col: 0 },
+  });
 
   const { render } = useSheetRenderer(canvasRef.current);
 
@@ -284,6 +356,61 @@ export function Sheet() {
   }, [editValue, isEditing]);
 
   const showFormulaAutocomplete = formulaAutocomplete.suggestions.length > 0;
+
+  useEffect(() => {
+    sheetStateRef.current = {
+      cells,
+      rowCount,
+      selection: selection ? cloneSelection(selection) : null,
+      activeCell: activeCell ? { ...activeCell } : null,
+    };
+  }, [activeCell, cells, rowCount, selection]);
+
+  const applySheetChange = useCallback(
+    (getNextSnapshot: (current: SheetHistorySnapshot) => SheetHistorySnapshot) => {
+      const previous = cloneSheetSnapshot(sheetStateRef.current);
+      const next = cloneSheetSnapshot(getNextSnapshot(cloneSheetSnapshot(previous)));
+
+      if (!hasSheetContentChanged(previous, next)) {
+        return false;
+      }
+
+      undoStackRef.current = [...undoStackRef.current, previous].slice(
+        -UNDO_HISTORY_LIMIT
+      );
+      sheetStateRef.current = next;
+
+      setCells(next.cells);
+      setRowCount(next.rowCount);
+      setSelection(next.selection ? cloneSelection(next.selection) : null);
+      setActiveCell(next.activeCell ? { ...next.activeCell } : null);
+
+      return true;
+    },
+    []
+  );
+
+  const undoLastChange = useCallback(() => {
+    const previous = undoStackRef.current.pop();
+    if (!previous) return false;
+
+    const restored = cloneSheetSnapshot(previous);
+    sheetStateRef.current = restored;
+
+    setCells(restored.cells);
+    setRowCount(restored.rowCount);
+    setSelection(restored.selection ? cloneSelection(restored.selection) : null);
+    setActiveCell(restored.activeCell ? { ...restored.activeCell } : null);
+    setIsEditing(false);
+    setEditValue('');
+    setSelectedSuggestionIndex(0);
+    setFormulaSelection(null);
+    setFormulaReferenceRange(null);
+    setCutClipboard(null);
+    containerRef.current?.focus();
+
+    return true;
+  }, []);
 
   // Resize canvas
   useEffect(() => {
@@ -375,23 +502,21 @@ export function Sheet() {
     const key = getCellKey(activeCell.row, activeCell.col);
     const committedValue = completeFormulaFunctionParens(editValue);
 
-    if (committedValue.trim() === '') {
-      setCells((prev) => {
-        const next = new Map(prev);
-        next.delete(key);
+    applySheetChange((current) => {
+      const next = cloneSheetSnapshot(current);
+
+      if (committedValue.trim() === '') {
+        next.cells.delete(key);
         return next;
-      });
-    } else {
+      }
+
       const isFormula = committedValue.startsWith('=');
-      setCells((prev) => {
-        const next = new Map(prev);
-        next.set(key, {
-          value: isFormula ? '' : committedValue,
-          formula: isFormula ? committedValue : undefined,
-        });
-        return next;
+      next.cells.set(key, {
+        value: isFormula ? '' : committedValue,
+        formula: isFormula ? committedValue : undefined,
       });
-    }
+      return next;
+    });
 
     setIsEditing(false);
     setEditValue('');
@@ -399,7 +524,7 @@ export function Sheet() {
     setFormulaSelection(null);
     setFormulaReferenceRange(null);
     setCutClipboard(null);
-  }, [activeCell, editValue]);
+  }, [activeCell, applySheetChange, editValue]);
 
   const getActiveEditor = useCallback(() => {
     if (document.activeElement === formulaBarRef.current) {
@@ -1011,6 +1136,12 @@ export function Sheet() {
   // Handle keyboard navigation
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if (isUndoShortcut(e) && !isEditing) {
+        e.preventDefault();
+        undoLastChange();
+        return;
+      }
+
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && !isEditing) {
         e.preventDefault();
         const start = { row: 0, col: 0 };
@@ -1080,8 +1211,8 @@ export function Sheet() {
             e.preventDefault();
             // Delete selected cells
             if (selection) {
-              setCells((prev) => {
-                const next = new Map(prev);
+              applySheetChange((current) => {
+                const next = cloneSheetSnapshot(current);
                 const startRow = Math.min(selection.start.row, selection.end.row);
                 const endRow = Math.max(selection.start.row, selection.end.row);
                 const startCol = Math.min(selection.start.col, selection.end.col);
@@ -1089,7 +1220,7 @@ export function Sheet() {
 
                 for (let r = startRow; r <= endRow; r++) {
                   for (let c = startCol; c <= endCol; c++) {
-                    next.delete(getCellKey(r, c));
+                    next.cells.delete(getCellKey(r, c));
                   }
                 }
                 return next;
@@ -1112,9 +1243,11 @@ export function Sheet() {
     },
     [
       activeCell,
+      undoLastChange,
       isEditing,
       selection,
       cells,
+      applySheetChange,
       commitEditAndNavigate,
       moveActiveCell,
       rowCount,
@@ -1173,26 +1306,38 @@ export function Sheet() {
       resetFormulaReferenceSelection();
       const cutClipboardForPaste =
         cutClipboard?.text === clipboardText ? cutClipboard : null;
+      const nextSelection = {
+        start: { ...pastePlan.pasteStart },
+        end: { ...pastePlan.pastedEnd },
+      };
 
-      if (pastePlan.nextRowCount !== rowCount) {
-        setRowCount(pastePlan.nextRowCount);
-      }
+      applySheetChange((current) => {
+        const nextCells = cutClipboardForPaste
+          ? clearSelectionCells(current.cells, cutClipboardForPaste.selection)
+          : current.cells;
 
-      setCells((prev) => {
-        const next = cutClipboardForPaste
-          ? clearSelectionCells(prev, cutClipboardForPaste.selection)
-          : prev;
-
-        return applyClipboardPaste(next, pastedRows, pastePlan);
+        return {
+          ...current,
+          cells: applyClipboardPaste(nextCells, pastedRows, pastePlan),
+          rowCount: pastePlan.nextRowCount,
+          activeCell: { ...pastePlan.pasteStart },
+          selection: nextSelection,
+        };
       });
 
       setActiveCell(pastePlan.pasteStart);
-      setSelection({ start: pastePlan.pasteStart, end: pastePlan.pastedEnd });
+      setSelection(nextSelection);
+      sheetStateRef.current = {
+        ...sheetStateRef.current,
+        activeCell: { ...pastePlan.pasteStart },
+        selection: cloneSelection(nextSelection),
+      };
       setCutClipboard(null);
       containerRef.current?.focus();
     },
     [
       activeCell,
+      applySheetChange,
       cutClipboard,
       isEditing,
       resetFormulaReferenceSelection,
@@ -1205,8 +1350,11 @@ export function Sheet() {
     const amount = Number.parseInt(rowsToAdd, 10);
     if (!Number.isFinite(amount) || amount < 1) return;
 
-    setRowCount((current) => current + amount);
-  }, [rowsToAdd]);
+    applySheetChange((current) => ({
+      ...current,
+      rowCount: current.rowCount + amount,
+    }));
+  }, [applySheetChange, rowsToAdd]);
 
   const handleExportCsv = useCallback(() => {
     const exportCells = getExportCells(cells, activeCell, isEditing, editValue);
@@ -1402,6 +1550,12 @@ export function Sheet() {
               }
             }}
             onKeyDown={(e) => {
+              if (isUndoShortcut(e) && !isEditing) {
+                e.preventDefault();
+                undoLastChange();
+                return;
+              }
+
               if (handleFormulaReferenceKeyDown(e)) {
                 return;
               }
