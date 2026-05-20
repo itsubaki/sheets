@@ -26,6 +26,7 @@ import { FORMULA_FUNCTIONS } from '@/lib/formula-parser';
 import {
   applyClipboardPaste,
   buildClipboardText,
+  clearSelectionCells,
   createClipboardPastePlan,
   parseClipboardText,
 } from '@/lib/clipboard';
@@ -44,6 +45,7 @@ type SelectionMode = 'cell' | 'column' | 'row' | null;
 type EditorSurface = 'toolbar' | 'inline';
 type FormulaFunction = (typeof FORMULA_FUNCTIONS)[number];
 type FormulaReferenceRange = { start: number; end: number };
+type CutClipboardState = { selection: Selection; text: string };
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -79,6 +81,13 @@ function getNavigationTarget(
 
 function getCellReference(position: CellPosition) {
   return `${getColumnLabel(position.col)}${position.row + 1}`;
+}
+
+function cloneSelection(selection: Selection): Selection {
+  return {
+    start: { ...selection.start },
+    end: { ...selection.end },
+  };
 }
 
 function getSelectionReference(selection: Selection, rowCount: number) {
@@ -243,6 +252,7 @@ export function Sheet() {
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(0);
   const [formulaSelection, setFormulaSelection] = useState<Selection | null>(null);
   const [formulaReferenceRange, setFormulaReferenceRange] = useState<FormulaReferenceRange | null>(null);
+  const [cutClipboard, setCutClipboard] = useState<CutClipboardState | null>(null);
 
   const { render } = useSheetRenderer(canvasRef.current);
 
@@ -329,6 +339,7 @@ export function Sheet() {
       hoveredCell,
       isEditing,
       formulaSelection,
+      cutSelection: cutClipboard?.selection ?? null,
     });
   }, [
     render,
@@ -342,6 +353,7 @@ export function Sheet() {
     hoveredCell,
     isEditing,
     formulaSelection,
+    cutClipboard,
     canvasSize,
   ]);
 
@@ -386,6 +398,7 @@ export function Sheet() {
     setSelectedSuggestionIndex(0);
     setFormulaSelection(null);
     setFormulaReferenceRange(null);
+    setCutClipboard(null);
   }, [activeCell, editValue]);
 
   const getActiveEditor = useCallback(() => {
@@ -1048,6 +1061,9 @@ export function Sheet() {
       }
 
       switch (e.key) {
+        case 'Escape':
+          setCutClipboard(null);
+          return;
         case 'Enter': {
           e.preventDefault();
           setIsEditing(true);
@@ -1078,6 +1094,7 @@ export function Sheet() {
                 }
                 return next;
               });
+              setCutClipboard(null);
             }
           }
           return;
@@ -1105,6 +1122,7 @@ export function Sheet() {
       handleFormulaReferenceKeyDown,
       resetFormulaReferenceSelection,
       updateEditValue,
+      setCutClipboard,
     ]
   );
 
@@ -1114,6 +1132,22 @@ export function Sheet() {
 
       e.preventDefault();
       e.clipboardData.setData('text/plain', buildClipboardText(selection, cells));
+      setCutClipboard(null);
+    },
+    [cells, isEditing, selection]
+  );
+
+  const handleCut = useCallback(
+    (e: React.ClipboardEvent<HTMLDivElement>) => {
+      if (isEditing || !selection) return;
+
+      e.preventDefault();
+      const clipboardText = buildClipboardText(selection, cells);
+      e.clipboardData.setData('text/plain', clipboardText);
+      setCutClipboard({
+        selection: cloneSelection(selection),
+        text: clipboardText,
+      });
     },
     [cells, isEditing, selection]
   );
@@ -1137,21 +1171,29 @@ export function Sheet() {
 
       e.preventDefault();
       resetFormulaReferenceSelection();
+      const cutClipboardForPaste =
+        cutClipboard?.text === clipboardText ? cutClipboard : null;
 
       if (pastePlan.nextRowCount !== rowCount) {
         setRowCount(pastePlan.nextRowCount);
       }
 
       setCells((prev) => {
-        return applyClipboardPaste(prev, pastedRows, pastePlan);
+        const next = cutClipboardForPaste
+          ? clearSelectionCells(prev, cutClipboardForPaste.selection)
+          : prev;
+
+        return applyClipboardPaste(next, pastedRows, pastePlan);
       });
 
       setActiveCell(pastePlan.pasteStart);
       setSelection({ start: pastePlan.pasteStart, end: pastePlan.pastedEnd });
+      setCutClipboard(null);
       containerRef.current?.focus();
     },
     [
       activeCell,
+      cutClipboard,
       isEditing,
       resetFormulaReferenceSelection,
       rowCount,
@@ -1415,6 +1457,7 @@ export function Sheet() {
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onCopy={handleCopy}
+        onCut={handleCut}
         onPaste={handlePaste}
       >
         <canvas

@@ -42,6 +42,22 @@ export function buildClipboardText(
   return rows.join('\r\n');
 }
 
+export function clearSelectionCells(
+  cells: Map<string, CellData>,
+  selection: Selection
+) {
+  const next = new Map(cells);
+  const bounds = getSelectionBounds(selection);
+
+  for (let row = bounds.startRow; row <= bounds.endRow; row++) {
+    for (let col = bounds.startCol; col <= bounds.endCol; col++) {
+      next.delete(getCellKey(row, col));
+    }
+  }
+
+  return next;
+}
+
 function getClipboardDelimiter(text: string) {
   if (text.includes('\t')) return '\t';
   if (text.includes(',')) return ',';

@@ -10,6 +10,7 @@ import {
   DEFAULT_COLS,
   getCellKey,
   getColumnLabel,
+  getSelectionBounds,
 } from '@/lib/sheet-types';
 
 interface RendererOptions {
@@ -23,6 +24,7 @@ interface RendererOptions {
   hoveredCell: CellPosition | null;
   isEditing: boolean;
   formulaSelection: Selection | null;
+  cutSelection: Selection | null;
 }
 
 export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
@@ -38,7 +40,7 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
       const dpr = window.devicePixelRatio || 1;
       dprRef.current = dpr;
 
-      const { cells, selection, activeCell, scrollOffset, rowCount, visibleRows, visibleCols, hoveredCell, isEditing, formulaSelection } =
+      const { cells, selection, activeCell, scrollOffset, rowCount, visibleRows, visibleCols, hoveredCell, isEditing, formulaSelection, cutSelection } =
         options;
 
       const width = canvas.width / dpr;
@@ -56,21 +58,12 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
       const offsetX = -(scrollOffset.x % CELL_WIDTH);
       const offsetY = -(scrollOffset.y % CELL_HEIGHT);
 
-      const selectionBounds = selection
-        ? {
-          startRow: Math.min(selection.start.row, selection.end.row),
-          endRow: Math.max(selection.start.row, selection.end.row),
-          startCol: Math.min(selection.start.col, selection.end.col),
-          endCol: Math.max(selection.start.col, selection.end.col),
-        }
-        : null;
+      const selectionBounds = selection ? getSelectionBounds(selection) : null;
       const formulaSelectionBounds = formulaSelection
-        ? {
-          startRow: Math.min(formulaSelection.start.row, formulaSelection.end.row),
-          endRow: Math.max(formulaSelection.start.row, formulaSelection.end.row),
-          startCol: Math.min(formulaSelection.start.col, formulaSelection.end.col),
-          endCol: Math.max(formulaSelection.start.col, formulaSelection.end.col),
-        }
+        ? getSelectionBounds(formulaSelection)
+        : null;
+      const cutSelectionBounds = cutSelection
+        ? getSelectionBounds(cutSelection)
         : null;
       const selectionCoversAllRows =
         selectionBounds?.startRow === 0 && selectionBounds.endRow === rowCount - 1;
@@ -186,6 +179,20 @@ export function useSheetRenderer(canvas: HTMLCanvasElement | null) {
         // Draw resize handle
         ctx.fillStyle = '#1a73e8';
         ctx.fillRect(x + CELL_WIDTH - 4, y + CELL_HEIGHT - 4, 6, 6);
+      }
+
+      if (cutSelectionBounds) {
+        const x = HEADER_WIDTH + offsetX + (cutSelectionBounds.startCol - startCol) * CELL_WIDTH;
+        const y = HEADER_HEIGHT + offsetY + (cutSelectionBounds.startRow - startRow) * CELL_HEIGHT;
+        const w = (cutSelectionBounds.endCol - cutSelectionBounds.startCol + 1) * CELL_WIDTH;
+        const h = (cutSelectionBounds.endRow - cutSelectionBounds.startRow + 1) * CELL_HEIGHT;
+
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+        ctx.restore();
       }
 
       ctx.restore();
