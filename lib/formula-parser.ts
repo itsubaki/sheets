@@ -369,7 +369,7 @@ function evaluateCellValue(
   if (visited.has(key)) return '#CIRCULAR!';
 
   const cell = cells.get(key);
-  if (!cell) return '0';
+  if (!cell) return '';
 
   if (cell.formula) {
     return evaluateFormula(cell.formula, cells, new Set([...visited, key]));
