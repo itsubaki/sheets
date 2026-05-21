@@ -1859,7 +1859,7 @@ export function Sheet() {
               className="no-spinner h-6 w-14 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
             />
 
-            <span>more rows at bottom</span>
+            <span>rows</span>
           </div>
 
           <div className="h-5 w-px shrink-0 bg-border" aria-hidden="true" />
