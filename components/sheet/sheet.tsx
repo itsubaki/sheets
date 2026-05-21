@@ -7,7 +7,7 @@ import React, {
   useState,
   useMemo,
 } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Plus } from 'lucide-react';
 import {
   CellData,
   CellPosition,
@@ -53,6 +53,12 @@ type SheetHistorySnapshot = {
   selection: Selection | null;
   activeCell: CellPosition | null;
 };
+type SheetTabState = SheetHistorySnapshot & {
+  id: string;
+  name: string;
+  scrollOffset: { x: number; y: number };
+  undoStack: SheetHistorySnapshot[];
+};
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
@@ -97,6 +103,17 @@ function cloneSelection(selection: Selection): Selection {
   };
 }
 
+function getInitialSelection(): Selection {
+  return {
+    start: { row: 0, col: 0 },
+    end: { row: 0, col: 0 },
+  };
+}
+
+function getInitialActiveCell(): CellPosition {
+  return { row: 0, col: 0 };
+}
+
 function cloneCells(cells: Map<string, CellData>) {
   const next = new Map<string, CellData>();
 
@@ -113,6 +130,23 @@ function cloneSheetSnapshot(snapshot: SheetHistorySnapshot): SheetHistorySnapsho
     rowCount: snapshot.rowCount,
     selection: snapshot.selection ? cloneSelection(snapshot.selection) : null,
     activeCell: snapshot.activeCell ? { ...snapshot.activeCell } : null,
+  };
+}
+
+function cloneUndoStack(stack: SheetHistorySnapshot[]) {
+  return stack.map(cloneSheetSnapshot);
+}
+
+function createSheetTabState(index: number): SheetTabState {
+  return {
+    id: `sheet-${index}`,
+    name: `Sheet${index}`,
+    cells: new Map(),
+    rowCount: DEFAULT_ROWS,
+    selection: getInitialSelection(),
+    activeCell: getInitialActiveCell(),
+    scrollOffset: { x: 0, y: 0 },
+    undoStack: [],
   };
 }
 
@@ -302,8 +336,8 @@ export function Sheet() {
   const verticalScrollbarRef = useRef<HTMLDivElement>(null);
 
   const [cells, setCells] = useState<Map<string, CellData>>(new Map());
-  const [selection, setSelection] = useState<Selection | null>({ start: { row: 0, col: 0 }, end: { row: 0, col: 0 }, });
-  const [activeCell, setActiveCell] = useState<CellPosition | null>({ row: 0, col: 0 });
+  const [selection, setSelection] = useState<Selection | null>(getInitialSelection());
+  const [activeCell, setActiveCell] = useState<CellPosition | null>(getInitialActiveCell());
   const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState('');
@@ -318,12 +352,15 @@ export function Sheet() {
   const [formulaSelection, setFormulaSelection] = useState<Selection | null>(null);
   const [formulaReferenceRange, setFormulaReferenceRange] = useState<FormulaReferenceRange | null>(null);
   const [cutClipboard, setCutClipboard] = useState<CutClipboardState | null>(null);
+  const [sheets, setSheets] = useState<SheetTabState[]>(() => [createSheetTabState(1)]);
+  const [activeSheetId, setActiveSheetId] = useState('sheet-1');
+  const sheetSequenceRef = useRef(1);
   const undoStackRef = useRef<SheetHistorySnapshot[]>([]);
   const sheetStateRef = useRef<SheetHistorySnapshot>({
     cells: new Map(),
     rowCount: DEFAULT_ROWS,
-    selection: { start: { row: 0, col: 0 }, end: { row: 0, col: 0 } },
-    activeCell: { row: 0, col: 0 },
+    selection: getInitialSelection(),
+    activeCell: getInitialActiveCell(),
   });
 
   const { render } = useSheetRenderer(canvasRef.current);
@@ -357,6 +394,54 @@ export function Sheet() {
 
   const showFormulaAutocomplete = formulaAutocomplete.suggestions.length > 0;
 
+  const getCellsWithPendingEdit = useCallback(() => {
+    const nextCells = cloneCells(cells);
+
+    if (isEditing && activeCell) {
+      const key = getCellKey(activeCell.row, activeCell.col);
+      const committedValue = completeFormulaFunctionParens(editValue);
+
+      if (committedValue.trim() === '') {
+        nextCells.delete(key);
+      } else {
+        const isFormula = committedValue.startsWith('=');
+        nextCells.set(key, {
+          value: isFormula ? '' : committedValue,
+          formula: isFormula ? committedValue : undefined,
+        });
+      }
+    }
+
+    return nextCells;
+  }, [activeCell, cells, editValue, isEditing]);
+
+  const syncActiveSheet = useCallback(
+    (currentSheets: SheetTabState[]) =>
+      currentSheets.map((sheet) => {
+        if (sheet.id !== activeSheetId) {
+          return sheet;
+        }
+
+        return {
+          ...sheet,
+          cells: getCellsWithPendingEdit(),
+          rowCount,
+          selection: selection ? cloneSelection(selection) : null,
+          activeCell: activeCell ? { ...activeCell } : null,
+          scrollOffset: { ...scrollOffset },
+          undoStack: cloneUndoStack(undoStackRef.current),
+        };
+      }),
+    [
+      activeCell,
+      activeSheetId,
+      getCellsWithPendingEdit,
+      rowCount,
+      scrollOffset,
+      selection,
+    ]
+  );
+
   useEffect(() => {
     sheetStateRef.current = {
       cells,
@@ -365,6 +450,30 @@ export function Sheet() {
       activeCell: activeCell ? { ...activeCell } : null,
     };
   }, [activeCell, cells, rowCount, selection]);
+
+  useEffect(() => {
+    setSheets(syncActiveSheet);
+  }, [syncActiveSheet]);
+
+  const loadSheet = useCallback((sheet: SheetTabState) => {
+    const nextSnapshot = cloneSheetSnapshot(sheet);
+
+    sheetStateRef.current = nextSnapshot;
+    undoStackRef.current = cloneUndoStack(sheet.undoStack);
+
+    setActiveSheetId(sheet.id);
+    setCells(nextSnapshot.cells);
+    setRowCount(nextSnapshot.rowCount);
+    setSelection(nextSnapshot.selection ? cloneSelection(nextSnapshot.selection) : null);
+    setActiveCell(nextSnapshot.activeCell ? { ...nextSnapshot.activeCell } : null);
+    setScrollOffset({ ...sheet.scrollOffset });
+    setIsEditing(false);
+    setEditValue('');
+    setSelectedSuggestionIndex(0);
+    setFormulaSelection(null);
+    setFormulaReferenceRange(null);
+    setCutClipboard(null);
+  }, []);
 
   const applySheetChange = useCallback(
     (getNextSnapshot: (current: SheetHistorySnapshot) => SheetHistorySnapshot) => {
@@ -1356,6 +1465,33 @@ export function Sheet() {
     }));
   }, [applySheetChange, rowsToAdd]);
 
+  const handleSelectSheet = useCallback(
+    (sheetId: string) => {
+      if (sheetId === activeSheetId) {
+        containerRef.current?.focus();
+        return;
+      }
+
+      const targetSheet = sheets.find((sheet) => sheet.id === sheetId);
+      if (!targetSheet) return;
+
+      setSheets(syncActiveSheet);
+      loadSheet(targetSheet);
+      requestAnimationFrame(() => containerRef.current?.focus());
+    },
+    [activeSheetId, loadSheet, sheets, syncActiveSheet]
+  );
+
+  const handleAddSheet = useCallback(() => {
+    const nextIndex = sheetSequenceRef.current + 1;
+    const nextSheet = createSheetTabState(nextIndex);
+
+    sheetSequenceRef.current = nextIndex;
+    setSheets((currentSheets) => [...syncActiveSheet(currentSheets), nextSheet]);
+    loadSheet(nextSheet);
+    requestAnimationFrame(() => containerRef.current?.focus());
+  }, [loadSheet, syncActiveSheet]);
+
   const handleExportCsv = useCallback(() => {
     const exportCells = getExportCells(cells, activeCell, isEditing, editValue);
     const csv = buildCsv(exportCells, rowCount);
@@ -1697,32 +1833,72 @@ export function Sheet() {
       </div>
 
       {/* Status Bar */}
-      <div className="sticky bottom-0 z-10 flex items-center justify-between border-t border-border bg-secondary/50 px-3 py-1 text-xs text-muted-foreground">
-        <div className="flex items-center gap-2">
+      <div className="sticky bottom-0 z-10 flex items-center border-t border-border bg-secondary/50 px-3 py-1 text-xs text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={handleAddRows}
+              className="rounded bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-primary hover:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-left transition-colors"
+            >
+              Add
+            </button>
+
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={rowsToAdd}
+              onChange={(e) => setRowsToAdd(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  handleAddRows();
+                }
+              }}
+              aria-label="Add Lines"
+              className="no-spinner h-6 w-14 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+
+            <span>more rows at bottom</span>
+          </div>
+
+          <div className="h-5 w-px shrink-0 bg-border" aria-hidden="true" />
+
           <button
             type="button"
-            onClick={handleAddRows}
-            className="rounded bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-primary hover:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 text-left transition-colors"
+            onClick={handleAddSheet}
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-border bg-card text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
+            aria-label="シートを追加"
+            title="シートを追加"
           >
-            Add
+            <Plus className="h-4 w-4" aria-hidden="true" />
           </button>
 
-          <input
-            type="number"
-            min="1"
-            step="1"
-            value={rowsToAdd}
-            onChange={(e) => setRowsToAdd(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                handleAddRows();
-              }
-            }}
-            aria-label="Add Lines"
-            className="no-spinner h-6 w-14 rounded border border-border bg-card px-2 text-xs text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-          />
+          <div
+            role="tablist"
+            aria-label="Sheets"
+            className="flex min-w-0 items-center gap-1 overflow-x-auto"
+          >
+            {sheets.map((sheet) => {
+              const isActive = sheet.id === activeSheetId;
 
-          <span>more rows at bottom</span>
+              return (
+                <button
+                  key={sheet.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => handleSelectSheet(sheet.id)}
+                  className={`h-6 max-w-36 shrink-0 rounded px-3 text-xs font-medium transition-colors focus:outline-none focus:ring-1 focus:ring-primary ${isActive
+                    ? 'bg-card text-primary shadow-sm'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
+                >
+                  <span className="block truncate">{sheet.name}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
