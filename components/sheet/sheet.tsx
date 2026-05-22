@@ -1936,8 +1936,8 @@ export function Sheet() {
             type="button"
             onClick={handleAddSheet}
             className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-border bg-card text-foreground hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary"
-            aria-label="シートを追加"
-            title="シートを追加"
+            aria-label="Add Sheet"
+            title="Add Sheet"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
           </button>
