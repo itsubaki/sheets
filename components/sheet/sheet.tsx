@@ -140,7 +140,6 @@ function cloneUndoStack(stack: SheetHistorySnapshot[]) {
 
 function getDefaultSheetCells(): Map<string, CellData> {
   const data = [
-    ["", "", ""],
     ["Apple", "100", ""],
     ["Banana", "200", ""],
     ["Cherry", "300", ""],
@@ -148,6 +147,7 @@ function getDefaultSheetCells(): Map<string, CellData> {
     ["Lemon", "500", ""],
     ["Peach", "600", ""],
     ["Strawberry", "700", ""],
+    ["", "", ""],
     ["", "", ""],
     ["", "", ""],
     ["", "", ""],
