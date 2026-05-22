@@ -157,6 +157,7 @@ function getDefaultSheetCells(): Map<string, CellData> {
     ["MIN", "", "=MIN(B1:B10)"],
     ["MAX", "", "=MAX(B1:B10)"],
     ["COUNT", "", "=COUNT(B1:B10)"],
+    ["1+2+3+4*5", "", "=1+2+3+4*5"],
   ];
 
   const map = new Map<string, CellData>();
@@ -388,6 +389,34 @@ export function Sheet() {
   const [rowsToAdd, setRowsToAdd] = useState('1000');
   const [editorSurface, setEditorSurface] = useState<EditorSurface>('inline');
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(0);
+  const [editingSheetId, setEditingSheetId] = useState<string | null>(null);
+  const [editingSheetName, setEditingSheetName] = useState('');
+  const editingInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editingSheetId && editingInputRef.current) {
+      editingInputRef.current.focus();
+      editingInputRef.current.select();
+    }
+  }, [editingSheetId]);
+
+  const handleSheetNameEditCommit = useCallback(() => {
+    if (!editingSheetId) return;
+    setSheets((currentSheets) =>
+      currentSheets.map((sheet) =>
+        sheet.id === editingSheetId
+          ? { ...sheet, name: editingSheetName.trim() || sheet.name }
+          : sheet
+      )
+    );
+    setEditingSheetId(null);
+    setEditingSheetName('');
+  }, [editingSheetId, editingSheetName]);
+
+  const handleSheetNameEditStart = useCallback((sheetId: string, currentName: string) => {
+    setEditingSheetId(sheetId);
+    setEditingSheetName(currentName);
+  }, []);
   const [formulaSelection, setFormulaSelection] = useState<Selection | null>(null);
   const [formulaReferenceRange, setFormulaReferenceRange] = useState<FormulaReferenceRange | null>(null);
   const [cutClipboard, setCutClipboard] = useState<CutClipboardState | null>(null);
@@ -1920,7 +1949,7 @@ export function Sheet() {
           >
             {sheets.map((sheet) => {
               const isActive = sheet.id === activeSheetId;
-
+              const isEditing = editingSheetId === sheet.id;
               return (
                 <button
                   key={sheet.id}
@@ -1928,12 +1957,33 @@ export function Sheet() {
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => handleSelectSheet(sheet.id)}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    handleSheetNameEditStart(sheet.id, sheet.name);
+                  }}
                   className={`h-6 max-w-36 shrink-0 rounded px-3 text-xs font-medium transition-colors focus:outline-none focus:ring-1 focus:ring-primary ${isActive
                     ? 'bg-card text-primary shadow-sm'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                     }`}
+                  style={{ position: 'relative' }}
                 >
-                  <span className="block truncate">{sheet.name}</span>
+                  {isEditing ? (
+                    <input
+                      ref={editingInputRef}
+                      type="text"
+                      value={editingSheetName}
+                      onChange={e => setEditingSheetName(e.target.value)}
+                      onBlur={handleSheetNameEditCommit}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') handleSheetNameEditCommit();
+                        if (e.key === 'Escape') { setEditingSheetId(null); setEditingSheetName(''); }
+                      }}
+                      className="block w-full h-5 px-1 text-xs rounded border border-border focus:outline-none focus:ring-1 focus:ring-primary"
+                      style={{ minWidth: 40, maxWidth: 120 }}
+                    />
+                  ) : (
+                    <span className="block truncate">{sheet.name}</span>
+                  )}
                 </button>
               );
             })}
