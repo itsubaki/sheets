@@ -137,6 +137,45 @@ function cloneUndoStack(stack: SheetHistorySnapshot[]) {
   return stack.map(cloneSheetSnapshot);
 }
 
+
+function getDefaultSheetCells(): Map<string, CellData> {
+  const data = [
+    ["", "", ""],
+    ["Apple", "100", ""],
+    ["Orange", "200", ""],
+    ["Banana", "300", ""],
+    ["", "", ""],
+    ["", "", ""],
+    ["", "", ""],
+    ["", "", ""],
+    ["", "", ""],
+    ["", "", ""],
+    ["", "", ""],
+    ["VLOOKUP", "Orange", "=VLOOKUP(B12,A1:B10,2,FALSE)"],
+    ["SUM", "", "=SUM(B2:B10)"],
+    ["AVERAGE", "", "=AVERAGE(B2:B10)"],
+    ["MIN", "", "=MIN(B2:B10)"],
+    ["MAX", "", "=MAX(B2:B10)"],
+    ["COUNT", "", "=COUNT(B2:B10)"],
+  ];
+
+  const map = new Map<string, CellData>();
+  for (let row = 0; row < data.length; row++) {
+    for (let col = 0; col < data[row].length; col++) {
+      const value = data[row][col];
+      if (value && value !== "") {
+        if (value.startsWith("=")) {
+          map.set(`${row}:${col}`, { value: '', formula: value });
+        } else {
+          map.set(`${row}:${col}`, { value });
+        }
+      }
+    }
+  }
+
+  return map;
+}
+
 function createSheetTabState(index: number): SheetTabState {
   return {
     id: `sheet-${index}`,
@@ -335,7 +374,7 @@ export function Sheet() {
   const formulaBarRef = useRef<HTMLInputElement>(null);
   const verticalScrollbarRef = useRef<HTMLDivElement>(null);
 
-  const [cells, setCells] = useState<Map<string, CellData>>(new Map());
+  const [cells, setCells] = useState<Map<string, CellData>>(getDefaultSheetCells());
   const [selection, setSelection] = useState<Selection | null>(getInitialSelection());
   const [activeCell, setActiveCell] = useState<CellPosition | null>(getInitialActiveCell());
   const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
