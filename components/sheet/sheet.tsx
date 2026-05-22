@@ -179,8 +179,8 @@ function getDefaultSheetCells(): Map<string, CellData> {
 
 function createSheetTabState(index: number): SheetTabState {
   return {
-    id: `sheet-${index}`,
-    name: `Sheet${index}`,
+    id: index === 0 ? `example` : `sheet-${index}`,
+    name: index === 0 ? `Example` : `Sheet${index}`,
     cells: new Map(),
     rowCount: DEFAULT_ROWS,
     selection: getInitialSelection(),
@@ -420,9 +420,13 @@ export function Sheet() {
   const [formulaSelection, setFormulaSelection] = useState<Selection | null>(null);
   const [formulaReferenceRange, setFormulaReferenceRange] = useState<FormulaReferenceRange | null>(null);
   const [cutClipboard, setCutClipboard] = useState<CutClipboardState | null>(null);
-  const [sheets, setSheets] = useState<SheetTabState[]>(() => [createSheetTabState(1)]);
-  const [activeSheetId, setActiveSheetId] = useState('sheet-1');
-  const sheetSequenceRef = useRef(1);
+  const [sheets, setSheets] = useState<SheetTabState[]>(() => [
+    createSheetTabState(0),
+    createSheetTabState(1),
+    createSheetTabState(2),
+  ]);
+  const [activeSheetId, setActiveSheetId] = useState('example');
+  const sheetSequenceRef = useRef(2);
   const undoStackRef = useRef<SheetHistorySnapshot[]>([]);
   const sheetStateRef = useRef<SheetHistorySnapshot>({
     cells: new Map(),
