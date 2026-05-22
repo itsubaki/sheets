@@ -1905,7 +1905,7 @@ export function Sheet() {
       </div>
 
       {/* Status Bar */}
-      <div className="sticky bottom-0 z-10 flex items-center border-t border-border bg-secondary/50 px-3 py-1 text-xs text-muted-foreground">
+      <div className="sticky bottom-0 z-10 flex items-center border-t border-border bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex shrink-0 items-center gap-2">
             <button
@@ -1965,7 +1965,7 @@ export function Sheet() {
                     e.stopPropagation();
                     handleSheetNameEditStart(sheet.id, sheet.name);
                   }}
-                  className={`h-6 max-w-36 shrink-0 rounded px-3 text-xs font-medium transition-colors focus:outline-none focus:ring-1 focus:ring-primary ${isActive
+                  className={`h-6 max-w-36 shrink-0 rounded px-3 text-xs font-medium ${isActive
                     ? 'bg-card text-primary shadow-sm'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                     }`}
