@@ -152,11 +152,11 @@ function getDefaultSheetCells(): Map<string, CellData> {
     ["", "", ""],
     ["", "", ""],
     ["VLOOKUP", "Orange", "=VLOOKUP(B12,A1:B10,2,FALSE)"],
-    ["SUM", "", "=SUM(B2:B10)"],
-    ["AVERAGE", "", "=AVERAGE(B2:B10)"],
-    ["MIN", "", "=MIN(B2:B10)"],
-    ["MAX", "", "=MAX(B2:B10)"],
-    ["COUNT", "", "=COUNT(B2:B10)"],
+    ["SUM", "", "=SUM(B1:B10)"],
+    ["AVERAGE", "", "=AVERAGE(B1:B10)"],
+    ["MIN", "", "=MIN(B1:B10)"],
+    ["MAX", "", "=MAX(B1:B10)"],
+    ["COUNT", "", "=COUNT(B1:B10)"],
   ];
 
   const map = new Map<string, CellData>();
