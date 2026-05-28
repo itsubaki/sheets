@@ -1,4 +1,5 @@
 import { getComputedCells } from './sheet-cells';
+import { FormulaWorkbookContext } from './formula-parser';
 import {
   CellData,
   CellPosition,
@@ -34,8 +35,12 @@ export function getExportCells(
   return exportCells;
 }
 
-export function buildCsv(cells: Map<string, CellData>, rowCount: number) {
-  const computedCells = getComputedCells(cells);
+export function buildCsv(
+  cells: Map<string, CellData>,
+  rowCount: number,
+  context?: FormulaWorkbookContext
+) {
+  const computedCells = getComputedCells(cells, context);
   let maxRow = -1;
   let maxCol = -1;
 

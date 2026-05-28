@@ -49,16 +49,124 @@ type FormulaOperation = Exclude<
   (typeof FORMULA_FUNCTIONS)[number]['operation'],
   'vlookup'
 >;
+
+export interface FormulaSheetContext {
+  id: string;
+  name: string;
+  cells: Map<string, CellData>;
+}
+
+export interface FormulaWorkbookContext {
+  sheets: FormulaSheetContext[];
+  activeSheetId: string;
+}
+
 type FormulaReference =
-  | { type: 'cellRange'; start: CellPosition; end: CellPosition }
-  | { type: 'columnRange'; startCol: number; endCol: number }
-  | { type: 'rowRange'; startRow: number; endRow: number };
+  | {
+      type: 'cellRange';
+      sheetName?: string;
+      start: CellPosition;
+      end: CellPosition;
+    }
+  | {
+      type: 'columnRange';
+      sheetName?: string;
+      startCol: number;
+      endCol: number;
+    }
+  | {
+      type: 'rowRange';
+      sheetName?: string;
+      startRow: number;
+      endRow: number;
+    };
 type FormulaReferenceBounds = {
+  sheet: FormulaSheetContext;
   startRow: number;
   endRow: number;
   startCol: number;
   endCol: number;
 };
+
+type ParsedFormulaCellReference = {
+  sheetName?: string;
+  position: CellPosition;
+};
+
+const CELL_REFERENCE_TOKEN_REGEX =
+  /(?:(?:'(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_]*)!)?[A-Z]+\d+/gi;
+
+function getVisitedKey(sheetId: string, key: string) {
+  return sheetId ? `${sheetId}:${key}` : key;
+}
+
+function unescapeSheetName(sheetName: string) {
+  return sheetName.replace(/''/g, "'");
+}
+
+function parseSheetPrefix(ref: string):
+  | { sheetName?: string; reference: string }
+  | null {
+  const trimmed = ref.trim();
+  const separatorIndex = trimmed.indexOf('!');
+
+  if (separatorIndex === -1) {
+    return { reference: trimmed };
+  }
+
+  if (trimmed.startsWith("'")) {
+    const match = trimmed.match(/^'((?:[^']|'')+)'!(.+)$/);
+    if (!match) return null;
+
+    return {
+      sheetName: unescapeSheetName(match[1]),
+      reference: match[2].trim(),
+    };
+  }
+
+  const sheetName = trimmed.slice(0, separatorIndex).trim();
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(sheetName)) return null;
+
+  return {
+    sheetName,
+    reference: trimmed.slice(separatorIndex + 1).trim(),
+  };
+}
+
+function parseFormulaCellReference(
+  ref: string
+): ParsedFormulaCellReference | null {
+  const parsed = parseSheetPrefix(ref);
+  if (!parsed) return null;
+
+  const position = parseCellReference(parsed.reference);
+  return position ? { sheetName: parsed.sheetName, position } : null;
+}
+
+function resolveFormulaSheet(
+  cells: Map<string, CellData>,
+  context: FormulaWorkbookContext | undefined,
+  currentSheetId: string | undefined,
+  sheetName?: string
+): FormulaSheetContext | null {
+  if (!sheetName) {
+    const fallbackId = currentSheetId ?? context?.activeSheetId ?? '';
+    const contextSheet = context?.sheets.find((sheet) => sheet.id === fallbackId);
+
+    return contextSheet ?? { id: fallbackId, name: '', cells };
+  }
+
+  if (!context) return null;
+
+  const exactMatch = context.sheets.find((sheet) => sheet.name === sheetName);
+  if (exactMatch) return exactMatch;
+
+  const normalized = sheetName.toLowerCase();
+  return (
+    context.sheets.find((sheet) => sheet.name.toLowerCase() === normalized) ??
+    null
+  );
+}
 
 function parseColumnReference(ref: string): number | null {
   if (!/^[A-Z]+$/i.test(ref)) return null;
@@ -82,30 +190,37 @@ function parseCellKey(key: string): CellPosition | null {
 }
 
 function parseFormulaReference(ref: string): FormulaReference | null {
-  const trimmed = ref.trim();
-  const cellRangeMatch = trimmed.match(/^([A-Z]+\d+)(?:\s*:\s*([A-Z]+\d+))?$/i);
+  const parsed = parseSheetPrefix(ref);
+  if (!parsed) return null;
+
+  const { sheetName, reference } = parsed;
+  const cellRangeMatch = reference.match(
+    /^([A-Z]+\d+)(?:\s*:\s*([A-Z]+\d+))?$/i
+  );
 
   if (cellRangeMatch) {
     const start = parseCellReference(cellRangeMatch[1]);
     const end = parseCellReference(cellRangeMatch[2] ?? cellRangeMatch[1]);
-    return start && end ? { type: 'cellRange', start, end } : null;
+    return start && end
+      ? { type: 'cellRange', sheetName, start, end }
+      : null;
   }
 
-  const columnRangeMatch = trimmed.match(/^([A-Z]+)\s*:\s*([A-Z]+)$/i);
+  const columnRangeMatch = reference.match(/^([A-Z]+)\s*:\s*([A-Z]+)$/i);
   if (columnRangeMatch) {
     const startCol = parseColumnReference(columnRangeMatch[1]);
     const endCol = parseColumnReference(columnRangeMatch[2]);
     return startCol !== null && endCol !== null
-      ? { type: 'columnRange', startCol, endCol }
+      ? { type: 'columnRange', sheetName, startCol, endCol }
       : null;
   }
 
-  const rowRangeMatch = trimmed.match(/^(\d+)\s*:\s*(\d+)$/);
+  const rowRangeMatch = reference.match(/^(\d+)\s*:\s*(\d+)$/);
   if (rowRangeMatch) {
     const startRow = Number.parseInt(rowRangeMatch[1], 10) - 1;
     const endRow = Number.parseInt(rowRangeMatch[2], 10) - 1;
     return startRow >= 0 && endRow >= 0
-      ? { type: 'rowRange', startRow, endRow }
+      ? { type: 'rowRange', sheetName, startRow, endRow }
       : null;
   }
 
@@ -161,10 +276,21 @@ function parseLookupBoolean(value: string | undefined) {
 
 function getReferenceBounds(
   reference: FormulaReference,
-  cells: Map<string, CellData>
-): FormulaReferenceBounds | null {
+  cells: Map<string, CellData>,
+  context: FormulaWorkbookContext | undefined,
+  currentSheetId: string | undefined
+): FormulaReferenceBounds | '#REF!' | null {
+  const sheet = resolveFormulaSheet(
+    cells,
+    context,
+    currentSheetId,
+    reference.sheetName
+  );
+  if (!sheet) return '#REF!';
+
   if (reference.type === 'cellRange') {
     return {
+      sheet,
       startRow: Math.min(reference.start.row, reference.end.row),
       endRow: Math.max(reference.start.row, reference.end.row),
       startCol: Math.min(reference.start.col, reference.end.col),
@@ -174,6 +300,7 @@ function getReferenceBounds(
 
   if (reference.type === 'rowRange') {
     return {
+      sheet,
       startRow: Math.min(reference.startRow, reference.endRow),
       endRow: Math.max(reference.startRow, reference.endRow),
       startCol: 0,
@@ -186,7 +313,7 @@ function getReferenceBounds(
   let startRow = Number.POSITIVE_INFINITY;
   let endRow = -1;
 
-  for (const [key] of cells) {
+  for (const [key] of sheet.cells) {
     const position = parseCellKey(key);
     if (!position || position.col < startCol || position.col > endCol) continue;
 
@@ -195,14 +322,16 @@ function getReferenceBounds(
   }
 
   return endRow >= 0
-    ? { startRow, endRow, startCol, endCol }
+    ? { sheet, startRow, endRow, startCol, endCol }
     : null;
 }
 
 export function evaluateFormula(
   formula: string,
   cells: Map<string, CellData>,
-  visited: Set<string> = new Set()
+  visited: Set<string> = new Set(),
+  context?: FormulaWorkbookContext,
+  currentSheetId?: string
 ): string | number {
   if (!formula.startsWith('=')) {
     return formula;
@@ -213,7 +342,13 @@ export function evaluateFormula(
   try {
     const vlookupMatch = expression.match(/^VLOOKUP\((.*)\)$/i);
     if (vlookupMatch) {
-      return evaluateVLookup(vlookupMatch[1], cells, visited);
+      return evaluateVLookup(
+        vlookupMatch[1],
+        cells,
+        visited,
+        context,
+        currentSheetId
+      );
     }
 
     for (const formulaFunction of FORMULA_FUNCTIONS) {
@@ -226,18 +361,31 @@ export function evaluateFormula(
         const reference = parseFormulaReference(match[1]);
         if (!reference) return '#ERROR!';
 
-        return evaluateReference(reference, cells, visited, formulaFunction.operation);
+        return evaluateReference(
+          reference,
+          cells,
+          visited,
+          formulaFunction.operation,
+          context,
+          currentSheetId
+        );
       }
     }
 
     // Handle cell references and basic arithmetic
-    const processed = expression.replace(/([A-Z]+\d+)/gi, (match) => {
-      const pos = parseCellReference(match);
-      if (!pos) return '0';
+    const processed = expression.replace(CELL_REFERENCE_TOKEN_REGEX, (match) => {
+      const reference = parseFormulaCellReference(match);
+      if (!reference) return '0';
 
-      const key = getCellKey(pos.row, pos.col);
-      const value = evaluateCellValue(key, cells, visited);
-      if (value === '#CIRCULAR!') return value;
+      const value = evaluateCellValue(
+        reference.position,
+        cells,
+        visited,
+        context,
+        currentSheetId,
+        reference.sheetName
+      );
+      if (value === '#CIRCULAR!' || value === '#REF!') return value;
 
       const num = typeof value === 'number' ? value : parseFloat(value);
       return isNaN(num) ? '0' : String(num);
@@ -245,6 +393,9 @@ export function evaluateFormula(
 
     if (processed.includes('#CIRCULAR!')) {
       return '#CIRCULAR!';
+    }
+    if (processed.includes('#REF!')) {
+      return '#REF!';
     }
 
     // Evaluate arithmetic expression safely
@@ -258,7 +409,9 @@ export function evaluateFormula(
 function evaluateLookupArgument(
   value: string,
   cells: Map<string, CellData>,
-  visited: Set<string>
+  visited: Set<string>,
+  context: FormulaWorkbookContext | undefined,
+  currentSheetId: string | undefined
 ) {
   const trimmed = value.trim();
 
@@ -266,9 +419,16 @@ function evaluateLookupArgument(
     return trimmed.slice(1, -1).replace(/""/g, '"');
   }
 
-  const position = parseCellReference(trimmed);
-  if (position) {
-    return evaluateCellValue(getCellKey(position.row, position.col), cells, visited);
+  const reference = parseFormulaCellReference(trimmed);
+  if (reference) {
+    return evaluateCellValue(
+      reference.position,
+      cells,
+      visited,
+      context,
+      currentSheetId,
+      reference.sheetName
+    );
   }
 
   const numericValue = Number(trimmed);
@@ -310,20 +470,30 @@ function lookupValuesEqual(left: string | number, right: string | number) {
 function evaluateVLookup(
   args: string,
   cells: Map<string, CellData>,
-  visited: Set<string>
+  visited: Set<string>,
+  context: FormulaWorkbookContext | undefined,
+  currentSheetId: string | undefined
 ): string | number {
   const [lookupArg, tableArg, columnIndexArg, rangeLookupArg] =
     splitFormulaArguments(args);
 
   if (!lookupArg || !tableArg || !columnIndexArg) return '#ERROR!';
 
-  const lookupValue = evaluateLookupArgument(lookupArg, cells, visited);
+  const lookupValue = evaluateLookupArgument(
+    lookupArg,
+    cells,
+    visited,
+    context,
+    currentSheetId
+  );
   if (lookupValue === '#CIRCULAR!') return lookupValue;
+  if (lookupValue === '#REF!') return lookupValue;
 
   const reference = parseFormulaReference(tableArg);
   if (!reference) return '#ERROR!';
 
-  const bounds = getReferenceBounds(reference, cells);
+  const bounds = getReferenceBounds(reference, cells, context, currentSheetId);
+  if (bounds === '#REF!') return bounds;
   if (!bounds) return '#N/A';
 
   const columnIndex = Number.parseInt(columnIndexArg, 10);
@@ -341,14 +511,23 @@ function evaluateVLookup(
 
   for (let row = bounds.startRow; row <= bounds.endRow; row++) {
     const candidate = evaluateCellValue(
-      getCellKey(row, bounds.startCol),
+      { row, col: bounds.startCol },
       cells,
-      visited
+      visited,
+      context,
+      bounds.sheet.id
     );
     if (candidate === '#CIRCULAR!') return candidate;
+    if (candidate === '#REF!') return candidate;
 
     if (lookupValuesEqual(candidate, lookupValue)) {
-      return evaluateCellValue(getCellKey(row, targetCol), cells, visited);
+      return evaluateCellValue(
+        { row, col: targetCol },
+        cells,
+        visited,
+        context,
+        bounds.sheet.id
+      );
     }
 
     if (approximate && compareLookupValues(candidate, lookupValue) <= 0) {
@@ -357,35 +536,66 @@ function evaluateVLookup(
   }
 
   return bestRow !== null
-    ? evaluateCellValue(getCellKey(bestRow, targetCol), cells, visited)
+    ? evaluateCellValue(
+        { row: bestRow, col: targetCol },
+        cells,
+        visited,
+        context,
+        bounds.sheet.id
+      )
     : '#N/A';
 }
 
 function evaluateCellValue(
-  key: string,
+  position: CellPosition,
   cells: Map<string, CellData>,
-  visited: Set<string>
+  visited: Set<string>,
+  context?: FormulaWorkbookContext,
+  currentSheetId?: string,
+  sheetName?: string
 ): string | number {
-  if (visited.has(key)) return '#CIRCULAR!';
+  const sheet = resolveFormulaSheet(cells, context, currentSheetId, sheetName);
+  if (!sheet) return '#REF!';
 
-  const cell = cells.get(key);
+  const key = getCellKey(position.row, position.col);
+  const visitedKey = getVisitedKey(sheet.id, key);
+  if (visited.has(visitedKey)) return '#CIRCULAR!';
+
+  const cell = sheet.cells.get(key);
   if (!cell) return '';
 
   if (cell.formula) {
-    return evaluateFormula(cell.formula, cells, new Set([...visited, key]));
+    return evaluateFormula(
+      cell.formula,
+      sheet.cells,
+      new Set([...visited, visitedKey]),
+      context,
+      sheet.id
+    );
   }
 
   return cell.value;
 }
 
 function addNumericCellValue(
-  key: string,
+  position: CellPosition,
   cells: Map<string, CellData>,
   visited: Set<string>,
-  values: number[]
+  values: number[],
+  context: FormulaWorkbookContext | undefined,
+  currentSheetId: string | undefined,
+  sheetName?: string
 ) {
-  const value = evaluateCellValue(key, cells, visited);
+  const value = evaluateCellValue(
+    position,
+    cells,
+    visited,
+    context,
+    currentSheetId,
+    sheetName
+  );
   if (value === '#CIRCULAR!') return value;
+  if (value === '#REF!') return value;
 
   const num = typeof value === 'number' ? value : parseFloat(value);
   if (!isNaN(num)) {
@@ -399,14 +609,31 @@ function evaluateReference(
   reference: FormulaReference,
   cells: Map<string, CellData>,
   visited: Set<string>,
-  operation: FormulaOperation
+  operation: FormulaOperation,
+  context: FormulaWorkbookContext | undefined,
+  currentSheetId: string | undefined
 ): number | string {
+  const sheet = resolveFormulaSheet(
+    cells,
+    context,
+    currentSheetId,
+    reference.sheetName
+  );
+  if (!sheet) return '#REF!';
+
   const values: number[] = [];
 
   if (reference.type === 'cellRange') {
     for (let row = Math.min(reference.start.row, reference.end.row); row <= Math.max(reference.start.row, reference.end.row); row++) {
       for (let col = Math.min(reference.start.col, reference.end.col); col <= Math.max(reference.start.col, reference.end.col); col++) {
-        const circular = addNumericCellValue(getCellKey(row, col), cells, visited, values);
+        const circular = addNumericCellValue(
+          { row, col },
+          cells,
+          visited,
+          values,
+          context,
+          sheet.id
+        );
         if (circular) return circular;
       }
     }
@@ -419,14 +646,21 @@ function evaluateReference(
       ? Math.max(reference.startCol, reference.endCol)
       : Math.max(reference.startRow, reference.endRow);
 
-    for (const [key] of cells) {
+    for (const [key] of sheet.cells) {
       const position = parseCellKey(key);
       if (!position) continue;
 
       const target = isColumnRange ? position.col : position.row;
       if (target < start || target > end) continue;
 
-      const circular = addNumericCellValue(key, cells, visited, values);
+      const circular = addNumericCellValue(
+        position,
+        cells,
+        visited,
+        values,
+        context,
+        sheet.id
+      );
       if (circular) return circular;
     }
   }
