@@ -63,23 +63,23 @@ export interface FormulaWorkbookContext {
 
 type FormulaReference =
   | {
-      type: 'cellRange';
-      sheetName?: string;
-      start: CellPosition;
-      end: CellPosition;
-    }
+    type: 'cellRange';
+    sheetName?: string;
+    start: CellPosition;
+    end: CellPosition;
+  }
   | {
-      type: 'columnRange';
-      sheetName?: string;
-      startCol: number;
-      endCol: number;
-    }
+    type: 'columnRange';
+    sheetName?: string;
+    startCol: number;
+    endCol: number;
+  }
   | {
-      type: 'rowRange';
-      sheetName?: string;
-      startRow: number;
-      endRow: number;
-    };
+    type: 'rowRange';
+    sheetName?: string;
+    startRow: number;
+    endRow: number;
+  };
 type FormulaReferenceBounds = {
   sheet: FormulaSheetContext;
   startRow: number;
@@ -372,10 +372,11 @@ export function evaluateFormula(
       }
     }
 
+
     // Handle cell references and basic arithmetic
     const processed = expression.replace(CELL_REFERENCE_TOKEN_REGEX, (match) => {
       const reference = parseFormulaCellReference(match);
-      if (!reference) return '0';
+      if (!reference) return '';
 
       const value = evaluateCellValue(
         reference.position,
@@ -385,10 +386,13 @@ export function evaluateFormula(
         currentSheetId,
         reference.sheetName
       );
+
       if (value === '#CIRCULAR!' || value === '#REF!') return value;
 
+      if (value === '') return '';
+
       const num = typeof value === 'number' ? value : parseFloat(value);
-      return isNaN(num) ? '0' : String(num);
+      return isNaN(num) ? '' : String(num);
     });
 
     if (processed.includes('#CIRCULAR!')) {
@@ -396,6 +400,10 @@ export function evaluateFormula(
     }
     if (processed.includes('#REF!')) {
       return '#REF!';
+    }
+
+    if (processed.trim() === '') {
+      return '';
     }
 
     // Evaluate arithmetic expression safely
@@ -537,12 +545,12 @@ function evaluateVLookup(
 
   return bestRow !== null
     ? evaluateCellValue(
-        { row: bestRow, col: targetCol },
-        cells,
-        visited,
-        context,
-        bounds.sheet.id
-      )
+      { row: bestRow, col: targetCol },
+      cells,
+      visited,
+      context,
+      bounds.sheet.id
+    )
     : '#N/A';
 }
 
