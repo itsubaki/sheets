@@ -2206,7 +2206,7 @@ export function Sheet() {
           >
             {sheets.map((sheet) => {
               const isActive = sheet.id === activeSheetId;
-              const isEditing = editingSheetId === sheet.id;
+              const isRenamingSheet = editingSheetId === sheet.id;
               return (
                 <button
                   key={sheet.id}
@@ -2220,6 +2220,10 @@ export function Sheet() {
                   }}
                   onClick={() => handleSelectSheet(sheet.id)}
                   onDoubleClick={(e) => {
+                    if (isEditing && getCurrentFormulaArgumentRange()) {
+                      e.preventDefault();
+                      return;
+                    }
                     e.stopPropagation();
                     handleSheetNameEditStart(sheet.id, sheet.name);
                   }}
@@ -2229,7 +2233,7 @@ export function Sheet() {
                     }`}
                   style={{ position: 'relative' }}
                 >
-                  {isEditing ? (
+                  {isRenamingSheet ? (
                     <input
                       ref={editingInputRef}
                       type="text"
